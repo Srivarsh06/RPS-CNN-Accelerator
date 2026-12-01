@@ -8,10 +8,14 @@ python/prep_data.py   build 32x32 grayscale dataset (rock/paper/scissors/none)
 python/train.py       train float32 CNN, report test accuracy + confusion matrix
 python/evaluate.py    re-check the saved model + dataset split without retraining
 python/gen_selftest.py  test vectors + golden answers for the on-board self-test -> mem/
+python/quantize.py    calibrate the saved checkpoint on training images and score INT8
+python/int8_reference.py   integer CNN with hardware rounding and stage tensors
+python/export_mem.py  export packed FPGA ROMs and golden vectors -> mem/milestone_2a/
+python/test_milestone_2a.py  arithmetic tests and independent ROM decoding and replay
 rtl/                  SystemVerilog (mac_lane, mac_engine, inference_ctrl stub, cycle_counter,
                       selftest_top + seg_display for the on-board MAC self-test)
 tb/                   self-checking testbenches
-mem/                  .mem files exported from Python (self-test now; weights in Week 2)
+mem/                  MAC self-test ROMs and Milestone 2A model, image, and golden ROMs
 constraints/          Urbana .xdc (clock, reset button, HEX displays)
 docs/                 notes, synthesis reports
 create_vivado_project.tcl   builds vivado/rps_cnn.xpr (XC7S50)
@@ -49,4 +53,42 @@ input 1x32x32 -> conv3x3 1->4 -> ReLU -> maxpool2 -> 4x15x15
 - [x] MAC engine synthesizes for XC7S50: 369 LUTs, 128 FFs (~1% of device), see `docs/mac_engine_utilization.txt`
 - [x] On-board MAC self-test: 50 trials x 4 lanes checked against Python on the XC7S50; 550 cycles (5.5 us);
       meets 100 MHz with 0.81 ns slack, 566 LUTs / 196 FFs / 1 BRAM (docs/selftest_*.txt)
-- [ ] Week 2: INT8 quantization + .mem export, HDMI bring-up
+- [x] Milestone 2A: INT8 quantization, BRAM export, and bit-exact reference
+- [ ] Subsequent milestones: autonomous inference RTL, MicroBlaze/AXI4-Lite, and HDMI
+
+## Milestone 2A reproduction
+
+From the repository root with Python 3.12 in an active environment:
+
+```sh
+python -m pip install numpy==2.3.5
+python -m pip install torch==2.15.0+cpu --index-url https://download.pytorch.org/whl/cpu
+cd python
+python evaluate.py
+cd ..
+python python/quantize.py
+python python/export_mem.py
+python -m unittest discover -s python -p test_milestone_2a.py -v
+```
+
+| Metric | Measured result |
+| --- | ---: |
+| FP32 test accuracy | 190/216 (87.96%) |
+| INT8 test accuracy | 191/216 (88.43%) |
+| INT8 minus FP32 | +0.46 percentage points |
+| Prediction agreement | 215/216 (99.54%) |
+| INT8 clipping rate | 0% on the input and both convolution outputs |
+
+The eight Python tests include independent decoding of all 20 exported ROMs and
+scalar replay of all eight exported images. The model ROMs use 1,550 payload
+bytes. The paired INT8 and grayscale image banks use 8,192 bytes each. Golden
+simulation fixtures use 247,336 bytes.
+
+The existing Vivado 2022.2 MAC simulation passed 50 trials across four lanes.
+The board self-test simulation passed with zero lane errors in 550 cycles and
+caught the injected fault with four lane errors. The self-test top synthesized
+on the XC7S50 with zero errors or critical warnings.
+
+See [quantization.md](docs/quantization.md) for the arithmetic and address
+contract, confusion matrix, ranges, accumulator bounds, and proposed
+MicroBlaze register map.

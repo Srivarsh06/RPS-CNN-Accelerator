@@ -1,0 +1,526 @@
+{
+  "format_version": 1,
+  "class_order": [
+    "rock",
+    "paper",
+    "scissors",
+    "none"
+  ],
+  "quantization": {
+    "calibration_split": "train",
+    "calibration_images": 636,
+    "input_peak_gray": 255,
+    "train_relu_peaks_fp32": [
+      2.0845887660980225,
+      4.817896366119385
+    ],
+    "layers": {
+      "conv1": {
+        "input_scale": 0.007874015748031496,
+        "weight_scale": 0.005750008924739567,
+        "accumulator_scale": 4.5275660824721e-05,
+        "output_scale": 0.016414084772425373,
+        "ideal_ratio": 0.0027583420856203485,
+        "implemented_ratio": 0.0027583539485931396,
+        "multiplier": 92555,
+        "shift": 25
+      },
+      "conv2": {
+        "input_scale": 0.016414084772425373,
+        "weight_scale": 0.014278719744344396,
+        "accumulator_scale": 0.00023437211632537286,
+        "output_scale": 0.037936191859207755,
+        "ideal_ratio": 0.0061780612349071826,
+        "implemented_ratio": 0.006178081035614014,
+        "multiplier": 103651,
+        "shift": 24
+      },
+      "fc": {
+        "input_scale": 0.037936191859207755,
+        "weight_scale": 0.009090233036852259,
+        "accumulator_scale": 0.000344848824530936
+      }
+    }
+  },
+  "arithmetic": {
+    "zero_point": 0,
+    "int8_clip": [
+      -127,
+      127
+    ],
+    "mac_product_bits": 16,
+    "accumulator_bits": 32,
+    "requant_product_bits": 64,
+    "multiplier_signed_bits": 18,
+    "rounding": "nearest_ties_away_from_zero",
+    "conv_sequence": [
+      "mac",
+      "bias",
+      "requantize",
+      "relu",
+      "maxpool"
+    ],
+    "fc_sequence": [
+      "mac",
+      "bias",
+      "argmax"
+    ],
+    "argmax_tie": "lowest_class_id"
+  },
+  "format": {
+    "radix": 16,
+    "words_per_line": 1,
+    "first_address": 0,
+    "text_order": "MSB first",
+    "signed_encoding": "two's complement",
+    "weight_lane_bits_msb_to_lsb": [
+      [
+        31,
+        24
+      ],
+      [
+        23,
+        16
+      ],
+      [
+        15,
+        8
+      ],
+      [
+        7,
+        0
+      ]
+    ],
+    "tensor_layout": "NCHW, contiguous last axis, zero-based indices",
+    "logit_scale": 0.000344848824530936
+  },
+  "images": [
+    {
+      "id": 0,
+      "test_index": 0,
+      "role": "demo",
+      "label": 0,
+      "fp32_prediction": 0,
+      "int8_prediction": 0
+    },
+    {
+      "id": 1,
+      "test_index": 54,
+      "role": "demo",
+      "label": 1,
+      "fp32_prediction": 1,
+      "int8_prediction": 1
+    },
+    {
+      "id": 2,
+      "test_index": 102,
+      "role": "demo",
+      "label": 2,
+      "fp32_prediction": 2,
+      "int8_prediction": 2
+    },
+    {
+      "id": 3,
+      "test_index": 162,
+      "role": "demo",
+      "label": 3,
+      "fp32_prediction": 3,
+      "int8_prediction": 3
+    },
+    {
+      "id": 4,
+      "test_index": 3,
+      "role": "int8_misclassified",
+      "label": 0,
+      "fp32_prediction": 1,
+      "int8_prediction": 1
+    },
+    {
+      "id": 5,
+      "test_index": 62,
+      "role": "int8_misclassified",
+      "label": 1,
+      "fp32_prediction": 0,
+      "int8_prediction": 0
+    },
+    {
+      "id": 6,
+      "test_index": 117,
+      "role": "int8_misclassified",
+      "label": 2,
+      "fp32_prediction": 0,
+      "int8_prediction": 0
+    },
+    {
+      "id": 7,
+      "test_index": 152,
+      "role": "fp32_int8_disagreement",
+      "label": 2,
+      "fp32_prediction": 1,
+      "int8_prediction": 2
+    }
+  ],
+  "files": {
+    "conv1_weights.mem": {
+      "kind": "parameters",
+      "word_bits": 32,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 9,
+      "shape": [
+        4,
+        1,
+        3,
+        3
+      ],
+      "axes": [
+        "output",
+        "ic",
+        "ky",
+        "kx"
+      ],
+      "address": "addr = (output // 4) * 9 + tap; tap = (ic * 3 + ky) * 3 + kx; lane = output % 4"
+    },
+    "conv1_biases.mem": {
+      "kind": "parameters",
+      "word_bits": 32,
+      "value_bits": 32,
+      "value_encoding": "twos_complement",
+      "words": 4,
+      "shape": [
+        4
+      ],
+      "axes": [
+        "output"
+      ],
+      "address": "addr = output"
+    },
+    "conv2_weights.mem": {
+      "kind": "parameters",
+      "word_bits": 32,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 72,
+      "shape": [
+        8,
+        4,
+        3,
+        3
+      ],
+      "axes": [
+        "output",
+        "ic",
+        "ky",
+        "kx"
+      ],
+      "address": "addr = (output // 4) * 36 + tap; tap = (ic * 3 + ky) * 3 + kx; lane = output % 4"
+    },
+    "conv2_biases.mem": {
+      "kind": "parameters",
+      "word_bits": 32,
+      "value_bits": 32,
+      "value_encoding": "twos_complement",
+      "words": 8,
+      "shape": [
+        8
+      ],
+      "axes": [
+        "output"
+      ],
+      "address": "addr = output"
+    },
+    "fc_weights.mem": {
+      "kind": "parameters",
+      "word_bits": 32,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 288,
+      "shape": [
+        4,
+        288
+      ],
+      "axes": [
+        "output",
+        "feature"
+      ],
+      "address": "addr = (output // 4) * 288 + tap; tap = (ic * 6 + row) * 6 + col; lane = output % 4"
+    },
+    "fc_biases.mem": {
+      "kind": "parameters",
+      "word_bits": 32,
+      "value_bits": 32,
+      "value_encoding": "twos_complement",
+      "words": 4,
+      "shape": [
+        4
+      ],
+      "axes": [
+        "output"
+      ],
+      "address": "addr = output"
+    },
+    "requant_multipliers.mem": {
+      "kind": "parameters",
+      "word_bits": 32,
+      "value_bits": 32,
+      "value_encoding": "unsigned",
+      "words": 2,
+      "shape": [
+        2
+      ],
+      "axes": [
+        "conv_stage"
+      ],
+      "address": "addr = conv_stage (conv1=0, conv2=1)"
+    },
+    "requant_shifts.mem": {
+      "kind": "parameters",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "unsigned",
+      "words": 2,
+      "shape": [
+        2
+      ],
+      "axes": [
+        "conv_stage"
+      ],
+      "address": "addr = conv_stage (conv1=0, conv2=1)"
+    },
+    "images_gray.mem": {
+      "kind": "image",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "unsigned",
+      "words": 8192,
+      "shape": [
+        8,
+        1,
+        32,
+        32
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 1 + channel) * 32 + row) * 32 + col"
+    },
+    "images_int8.mem": {
+      "kind": "image",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 8192,
+      "shape": [
+        8,
+        1,
+        32,
+        32
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 1 + channel) * 32 + row) * 32 + col"
+    },
+    "expected_conv1_acc.mem": {
+      "kind": "verification",
+      "word_bits": 32,
+      "value_bits": 32,
+      "value_encoding": "twos_complement",
+      "words": 28800,
+      "shape": [
+        8,
+        4,
+        30,
+        30
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 4 + channel) * 30 + row) * 30 + col"
+    },
+    "expected_conv1_q.mem": {
+      "kind": "verification",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 28800,
+      "shape": [
+        8,
+        4,
+        30,
+        30
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 4 + channel) * 30 + row) * 30 + col"
+    },
+    "expected_conv1_relu.mem": {
+      "kind": "verification",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 28800,
+      "shape": [
+        8,
+        4,
+        30,
+        30
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 4 + channel) * 30 + row) * 30 + col"
+    },
+    "expected_conv1_pool.mem": {
+      "kind": "verification",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 7200,
+      "shape": [
+        8,
+        4,
+        15,
+        15
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 4 + channel) * 15 + row) * 15 + col"
+    },
+    "expected_conv2_acc.mem": {
+      "kind": "verification",
+      "word_bits": 32,
+      "value_bits": 32,
+      "value_encoding": "twos_complement",
+      "words": 10816,
+      "shape": [
+        8,
+        8,
+        13,
+        13
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 8 + channel) * 13 + row) * 13 + col"
+    },
+    "expected_conv2_q.mem": {
+      "kind": "verification",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 10816,
+      "shape": [
+        8,
+        8,
+        13,
+        13
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 8 + channel) * 13 + row) * 13 + col"
+    },
+    "expected_conv2_relu.mem": {
+      "kind": "verification",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 10816,
+      "shape": [
+        8,
+        8,
+        13,
+        13
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 8 + channel) * 13 + row) * 13 + col"
+    },
+    "expected_conv2_pool.mem": {
+      "kind": "verification",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "twos_complement",
+      "words": 2304,
+      "shape": [
+        8,
+        8,
+        6,
+        6
+      ],
+      "axes": [
+        "image_id",
+        "channel",
+        "row",
+        "col"
+      ],
+      "address": "addr = ((image_id * 8 + channel) * 6 + row) * 6 + col"
+    },
+    "expected_logits.mem": {
+      "kind": "verification",
+      "word_bits": 32,
+      "value_bits": 32,
+      "value_encoding": "twos_complement",
+      "words": 32,
+      "shape": [
+        8,
+        4
+      ],
+      "axes": [
+        "image_id",
+        "class"
+      ],
+      "address": "addr = image_id * 4 + class"
+    },
+    "expected_prediction.mem": {
+      "kind": "verification",
+      "word_bits": 8,
+      "value_bits": 8,
+      "value_encoding": "unsigned",
+      "words": 8,
+      "shape": [
+        8
+      ],
+      "axes": [
+        "image_id"
+      ],
+      "address": "addr = image_id"
+    }
+  },
+  "payload_bytes": {
+    "parameters": 1550,
+    "image": 16384,
+    "verification": 247336
+  }
+}
