@@ -1,10 +1,11 @@
 # vivado -mode batch -source scripts/synth_milestone_3b.tcl [-tclargs -route]
 set root [file normalize [file join [file dirname [info script]] ..]]
 source [file join $root scripts model_roms.tcl]
-set output [file join $root vivado milestone_3b_synth]
+if {![info exists top]} { set top two_layer_cnn }
+if {![info exists report_dir]} { set report_dir milestone_3b_synth }
+set output [file join $root vivado $report_dir]
 file mkdir $output
 set part xc7s50csga324-1
-set top two_layer_cnn
 
 create_project -in_memory -part $part
 set_param general.maxThreads 2
@@ -28,6 +29,7 @@ if {$argc == 1 && [lindex $argv 0] eq "-route"} {
     route_design
     report_utilization -file [file join $output routed_utilization.rpt]
     report_timing_summary -file [file join $output routed_timing.rpt]
+    report_timing -delay_type min_max -max_paths 10 -file [file join $output routed_paths.rpt]
     report_route_status -file [file join $output route_status.rpt]
     write_checkpoint -force [file join $output routed.dcp]
 }

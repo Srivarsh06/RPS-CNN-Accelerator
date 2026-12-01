@@ -1,7 +1,8 @@
 `timescale 1ns/1ps
 
 module conv1_pool1 #(
-    parameter bit TWO_LAYERS = 1'b0
+    parameter bit TWO_LAYERS = 1'b0,
+    parameter bit FULL_NETWORK = 1'b0
 ) (
     input  logic               clk,
     input  logic               rst,
@@ -13,9 +14,11 @@ module conv1_pool1 #(
     output logic        [31:0] cycle_count,
     input  logic               activation_read_en,
     input  logic        [10:0] activation_read_addr,
-    output wire signed  [7:0]  activation_read_data
+    output wire signed  [7:0]  activation_read_data,
+    output logic        [1:0]  prediction,
+    output logic signed [31:0] logit [0:3]
 );
-    typedef enum logic [1:0] {IDLE, ISSUE, DRAIN, LOAD_CONV2} state_t;
+    typedef enum logic [2:0] {IDLE, ISSUE, DRAIN, LOAD_CONV2, FC_ISSUE, FC_DRAIN, ARGMAX} state_t;
     state_t state;
 
     // Raster order of tiles, then TL, TR, BL, BR within each tile.
@@ -33,6 +36,11 @@ module conv1_pool1 #(
 
     wire accept = !rst && state == IDLE && start && image_id[7:3] == 0;
     wire issue = !rst && state == ISSUE;
+    localparam bit HAS_CONV2 = TWO_LAYERS || FULL_NETWORK;
+    localparam logic [10:0] POOL2_BASE = 11'd900;
+    localparam logic [8:0] FC_LAST_TAP = 9'd287;
+    logic [8:0] fc_tap;
+    wire fc_issue = FULL_NETWORK && !rst && state == FC_ISSUE;
     wire read_pool1 = issue && layer2;
     wire [4:0] pixel_row = (border ? {1'b0, border_row} : {tile_row, position[1]})
                          + {3'b0, kernel_row};
@@ -48,13 +56,14 @@ module conv1_pool1 #(
     wire [16:0] multiplier;
     wire [5:0] shift;
 
-    logic rom_valid, rom_first, rom_last, rom_layer2;
+    logic rom_valid, rom_first, rom_last, rom_from_bram;
     logic mac_valid, mac_first, mac_last;
     logic signed [7:0] mac_a, mac_w [0:3];
     wire signed [31:0] mac_acc [0:3];
     logic capture;
 
     typedef struct packed {
+        logic fc;
         logic layer2;
         logic group;
         logic border;
@@ -63,6 +72,7 @@ module conv1_pool1 #(
     } position_tag_t;
 
     typedef struct packed {
+        logic fc;
         logic layer2;
         logic group;
         logic border;
@@ -75,8 +85,9 @@ module conv1_pool1 #(
     wire [1:0] completed_position = completed_tag.position;
     logic signed [31:0] snapshot [0:3];
     logic [1:0] bias_lane;
-    logic serialize, bias_valid, requant_in_valid;
+    logic serialize, bias_valid, bias_add_valid;
     sample_tag_t bias_tag, requant_in_tag;
+    wire requant_in_valid = bias_add_valid && !requant_in_tag.fc;
     sample_tag_t requant_tags [0:3];
     sample_tag_t result_tag;
     assign result_tag = requant_tags[3];
@@ -126,7 +137,16 @@ module conv1_pool1 #(
                             result_tag.tile == LAST_TILE && result_tag.lane == 2'd3;
     wire last_pool2_write = write_en && result_tag.layer2 &&
                             result_tag.tile == 8'd35 && output_channel == 3'd7;
-    wire final_write = TWO_LAYERS ? last_pool2_write : last_pool1_write;
+    wire final_write = HAS_CONV2 ? last_pool2_write : last_pool1_write;
+    wire publish = FULL_NETWORK && state == ARGMAX;
+    logic [31:0] elapsed, completed_cycles;
+    logic signed [31:0] fc_logit [0:3];
+    wire [1:0] fc_prediction;
+    cnn_argmax argmax (
+        .score0(fc_logit[0]), .score1(fc_logit[1]),
+        .score2(fc_logit[2]), .score3(fc_logit[3]), .prediction(fc_prediction)
+    );
+    assign cycle_count = FULL_NETWORK ? completed_cycles : elapsed;
 
     assign busy = state != IDLE;
 
@@ -137,9 +157,10 @@ module conv1_pool1 #(
     );
 
     cnn_parameters_rom parameters_rom (
-        .clk(clk), .weight_en(issue), .weight_layer({1'b0, layer2}), .weight_addr({2'b0, weight_addr}),
+        .clk(clk), .weight_en(issue || fc_issue), .weight_layer({fc_issue, !fc_issue && layer2}),
+        .weight_addr(fc_issue ? fc_tap : {2'b0, weight_addr}),
         .weight_lane(weight_lane),
-        .bias_en(!rst && serialize), .bias_layer({1'b0, snapshot_tag.layer2}),
+        .bias_en(!rst && serialize), .bias_layer({snapshot_tag.fc, snapshot_tag.layer2}),
         .bias_addr({snapshot_tag.group, bias_lane}), .bias(bias),
         .requant_en(accept || (!rst && state == LOAD_CONV2)),
         .requant_layer(state == LOAD_CONV2), .multiplier(multiplier), .shift(shift)
@@ -157,8 +178,9 @@ module conv1_pool1 #(
     );
 
     activation_bram activations (
-        .clk(clk), .read_en(read_pool1 || (activation_read_en && (!TWO_LAYERS || !busy))),
-        .read_addr(read_pool1 ? pool1_read_addr : activation_read_addr),
+        .clk(clk), .read_en(read_pool1 || fc_issue || (activation_read_en && (!HAS_CONV2 || !busy))),
+        .read_addr(fc_issue ? POOL2_BASE + {2'b0, fc_tap} :
+                   read_pool1 ? pool1_read_addr : activation_read_addr),
         .read_data(ram_data), .write_en(write_en), .write_addr(write_addr),
         .write_data(pooled)
     );
@@ -169,15 +191,15 @@ module conv1_pool1 #(
             state <= IDLE;
             done <= 1'b0;
             error <= 1'b0;
-            cycle_count <= '0;
+            elapsed <= '0;
             layer2 <= 1'b0;
             group <= 1'b0;
             border <= 1'b0;
         end else begin
-            done <= final_write;
+            done <= FULL_NETWORK ? publish : final_write;
             error <= state == IDLE && start && !accept;
             if (busy)
-                cycle_count <= cycle_count + 32'd1;
+                elapsed <= elapsed + 32'd1;
 
             case (state)
                 IDLE: if (accept) begin
@@ -193,7 +215,7 @@ module conv1_pool1 #(
                     layer2 <= 1'b0;
                     group <= 1'b0;
                     border <= 1'b0;
-                    cycle_count <= '0;
+                    elapsed <= '0;
                     state <= ISSUE;
                 end
                 ISSUE: begin
@@ -212,7 +234,7 @@ module conv1_pool1 #(
                     if (last_tap) begin
                         tap <= '0;
                         input_channel <= '0;
-                        completed_tag <= {layer2, group, border, tile_index, position};
+                        completed_tag <= {1'b0, layer2, group, border, tile_index, position};
                         if (border) begin
                             // Right column for rows 0–11, then all 13 bottom-row positions.
                             tile_index <= tile_index + 8'd1;
@@ -256,8 +278,9 @@ module conv1_pool1 #(
                 end
                 DRAIN: begin
                     if (final_write) begin
-                        state <= IDLE;
-                    end else if (TWO_LAYERS && last_pool1_write) begin
+                        fc_tap <= '0;
+                        state <= FULL_NETWORK ? FC_ISSUE : IDLE;
+                    end else if (HAS_CONV2 && last_pool1_write) begin
                         // Switch sources once all Pool1 bytes and Conv1 outputs have retired.
                         layer2 <= 1'b1;
                         border <= 1'b1;
@@ -270,6 +293,17 @@ module conv1_pool1 #(
                     end
                 end
                 LOAD_CONV2: state <= ISSUE;
+                FC_ISSUE: begin
+                    if (fc_tap == FC_LAST_TAP) begin
+                        completed_tag <= '{fc: 1'b1, default: '0};
+                        state <= FC_DRAIN;
+                    end else begin
+                        fc_tap <= fc_tap + 9'd1;
+                    end
+                end
+                FC_DRAIN: if (bias_add_valid && requant_in_tag.fc && requant_in_tag.lane == 2'd3)
+                    state <= ARGMAX;
+                ARGMAX: state <= IDLE;
                 default: state <= IDLE;
             endcase
         end
@@ -278,15 +312,15 @@ module conv1_pool1 #(
     // Register the ROM outputs before the MAC. Capture the previous dot
     // product on the edge that loads the first product of the next position.
     always_ff @(posedge clk) begin
-        rom_valid <= issue;
-        rom_first <= tap == 0;
-        rom_last <= last_tap;
-        rom_layer2 <= layer2;
+        rom_valid <= issue || fc_issue;
+        rom_first <= fc_issue ? fc_tap == 0 : tap == 0;
+        rom_last <= fc_issue ? fc_tap == FC_LAST_TAP : last_tap;
+        rom_from_bram <= fc_issue || layer2;
         mac_valid <= !rst && rom_valid;
         mac_first <= rom_first;
         mac_last <= rom_last;
         capture <= !rst && mac_valid && mac_last;
-        mac_a <= rom_layer2 ? ram_data : image_data;
+        mac_a <= rom_from_bram ? ram_data : image_data;
         for (int lane = 0; lane < 4; lane++)
             mac_w[lane] <= weight_lane[lane];
 
@@ -299,7 +333,7 @@ module conv1_pool1 #(
         if (rst) begin
             serialize <= 1'b0;
             bias_valid <= 1'b0;
-            requant_in_valid <= 1'b0;
+            bias_add_valid <= 1'b0;
         end else begin
             if (capture) begin
                 serialize <= 1'b1;
@@ -309,7 +343,7 @@ module conv1_pool1 #(
                 serialize <= bias_lane != 2'd3;
             end
             bias_valid <= serialize;
-            requant_in_valid <= bias_valid;
+            bias_add_valid <= bias_valid;
         end
 
         // Four synchronous bias reads and four adds finish before the next
@@ -324,5 +358,24 @@ module conv1_pool1 #(
 
         if (!rst && requant_out_valid && !result_tag.border)
             pool_max[result_tag.lane] <= pooled;
+    end
+
+    // Capture all four bias-added logits before comparing and publishing them.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            completed_cycles <= '0;
+            prediction <= '0;
+            for (int lane = 0; lane < 4; lane++)
+                logit[lane] <= '0;
+        end else begin
+            if (bias_add_valid && requant_in_tag.fc)
+                fc_logit[requant_in_tag.lane] <= biased_acc;
+            if (publish) begin
+                completed_cycles <= elapsed + 32'd1;
+                prediction <= fc_prediction;
+                for (int lane = 0; lane < 4; lane++)
+                    logit[lane] <= fc_logit[lane];
+            end
+        end
     end
 endmodule

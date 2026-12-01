@@ -20,6 +20,7 @@ xsim.dir/
 vivado/milestone_2b_synth/
 vivado/milestone_3a_synth/
 vivado/milestone_3b_synth/
+vivado/milestone_4a_synth/
 
 # Python
 __pycache__/

@@ -29,7 +29,7 @@ module tb_conv1_pool1;
     bit seen_relu [0:CONV_SIZE-1];
     bit seen_write [0:POOL_SIZE-1];
 
-    conv1_pool1 dut (.*);
+    conv1_pool1 dut (.prediction(), .logit(), .*);
 
     // The deployment pipeline folds saturation and ReLU into one stage.
     // Observe pre-ReLU values with a simulation-only ReLU-disabled copy.
