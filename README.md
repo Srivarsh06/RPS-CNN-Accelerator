@@ -30,6 +30,7 @@ If it is missing or broken, regenerate it from the Vivado Tcl console: `cd <repo
   - `sim_selftest` runs the whole board self-test twice, as built (PASS) and with an injected bit
     flip (FAIL), and prints `PASS: self-test passes on correct hardware and catches the injected fault`.
   - `sim_conv1_pool1` checks the standalone Conv1 and Pool1 datapath against all eight exported images.
+  - `sim_two_layer_cnn` checks both convolution and pooling stages. Regenerate the project to add this simulation set.
   - `sim_requantize`, `sim_memory`, `sim_activation`, and `sim_axi` cover the Milestone 2B blocks.
 - Hardware: Generate Bitstream → Open Hardware Manager → Program Device (top = `selftest_top`).
   Press and release the reset button: HEX A shows `----` then `PASS`/`FAIL`, HEX B the cycle count (`0226` = 550).
@@ -57,7 +58,8 @@ input 1x32x32 -> conv3x3 1->4 -> ReLU -> maxpool2 -> 4x15x15
 - [x] Milestone 2A: INT8 quantization, BRAM export, and bit-exact reference
 - [x] Milestone 2B: requantization RTL, deployment ROMs, activation BRAM, and standalone AXI4-Lite
 - [x] Milestone 3A: standalone Conv1, ReLU, and Pool1 with bit-exact verification
-- [ ] Subsequent milestones: Conv2, FC, MicroBlaze integration, and HDMI
+- [x] Milestone 3B: shared two-layer RTL through Pool2 with bit-exact verification
+- [ ] Subsequent milestones: FC, argmax, MicroBlaze integration, and HDMI
 
 ## Milestone 2A reproduction
 
@@ -101,3 +103,6 @@ timing, verification and synthesis commands, utilization, and Milestone 3A integ
 
 See [Milestone 3A integration](docs/milestone_3a.md) for the standalone interface,
 pipeline, bit-exact verification, and XC7S50 synthesis and routed timing results.
+
+See [Milestone 3B integration](docs/milestone_3b.md) for the two-layer schedule,
+Pool2 memory layout, verification, and out-of-context timing.

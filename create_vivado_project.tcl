@@ -25,6 +25,7 @@ foreach {simset top} {
     sim_activation tb_activation_bram
     sim_axi tb_inference_axi_lite
     sim_conv1_pool1 tb_conv1_pool1
+    sim_two_layer_cnn tb_two_layer_cnn
 } {
     if {$simset ne "sim_1"} {
         create_fileset -simset $simset
@@ -33,9 +34,12 @@ foreach {simset top} {
     if {$simset eq "sim_requantize"} {
         add_files -fileset $simset [file join $root tb fixtures requant_vectors.mem]
     }
-    if {$simset eq "sim_conv1_pool1"} {
+    set golden_layers {}
+    if {$simset eq "sim_conv1_pool1"} { set golden_layers {1} }
+    if {$simset eq "sim_two_layer_cnn"} { set golden_layers {1 2} }
+    foreach layer $golden_layers {
         foreach tensor {acc q relu pool} {
-            set fixture [file join $root mem milestone_2a expected_conv1_${tensor}.mem]
+            set fixture [file join $root mem milestone_2a expected_conv${layer}_${tensor}.mem]
             add_files -fileset $simset $fixture
             set_property used_in simulation [get_files -of_objects [get_filesets $simset] $fixture]
         }
