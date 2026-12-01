@@ -11,6 +11,7 @@ xsim.dir/
 .Xil/
 
 # Vivado project output
+/vivado/rps_cnn.xpr
 *.cache/
 *.hw/
 *.runs/
