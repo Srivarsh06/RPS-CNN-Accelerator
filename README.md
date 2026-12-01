@@ -23,8 +23,16 @@ sim.sh / sim_xsim.bat       run the standalone RTL regressions (Verilator / XSim
 ```
 
 ## Running
-**Vivado (simulation + synthesis).** The project is committed as `vivado/rps_cnn.xpr`; open it in Vivado 2022.2.
-If it is missing or broken, regenerate it from the Vivado Tcl console: `cd <repo>; source create_vivado_project.tcl`.
+**Vivado (simulation + synthesis).** Generate the project once per checkout. From the repository root with Vivado 2022.2 on your PATH, run:
+
+```sh
+vivado -mode batch -source create_vivado_project.tcl
+```
+
+From the Vivado Tcl console, you can also run `source create_vivado_project.tcl` from the repository root.
+Open the generated `vivado/rps_cnn.xpr` in Vivado 2022.2 and reopen it normally in later sessions.
+Regenerate it when the project generator changes the source filesets or settings, or when the local project is missing.
+Edits to RTL already included in the project are picked up from the source files.
 - Simulation: Make a simulation set active in the Sources panel, then run behavioral simulation.
   - `sim_1` (MAC unit test) prints `PASS: mac_engine matched reference on 50 trials x 4 lanes`.
   - `sim_selftest` runs the whole board self-test twice, as built (PASS) and with an injected bit
