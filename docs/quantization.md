@@ -102,15 +102,15 @@ All accumulator bounds fit signed INT32. For these constants the convolution bia
 
 The test suite independently decodes all 20 memory files using fixed-width hex parsing and explicit signed-byte extraction. A scalar Python implementation replays all eight exported INT8 images from the decoded parameters. Each decoded expected tensor is checked against both the scalar replay and the vectorized reference.
 
-## Proposed MicroBlaze register interface
+## MicroBlaze register interface
 
 Use aligned 32-bit AXI4-Lite words. Register offsets are relative to the accelerator base address. Reserved bits read zero and writes to reserved bits have no effect.
 
 | Offset | Register | Access | Definition |
 | --- | --- | --- | --- |
 | `0x00` | CONTROL | WO | Bit 0 START, write 1 to request inference |
-| `0x04` | STATUS | RO / W1C | Bit 0 BUSY, bit 1 sticky DONE. Write 1 to bit 1 to clear DONE |
-| `0x08` | IMAGE_ID | RW | Selected image, in the shared manifest ID space |
+| `0x04` | STATUS | RO / W1C | Bit 0 BUSY, bit 1 sticky DONE, bit 2 sticky ERROR. Write 1 to bit 1 or 2 to clear that bit |
+| `0x08` | IMAGE_ID | RW | Bits 7:0 select an image in the shared manifest ID space (valid IDs 0–7) |
 | `0x0C` | PREDICTION | RO | Bits 1:0 class ID |
 | `0x10` | LOGIT_ROCK | RO | Signed INT32 |
 | `0x14` | LOGIT_PAPER | RO | Signed INT32 |
@@ -120,4 +120,4 @@ Use aligned 32-bit AXI4-Lite words. Register offsets are relative to the acceler
 
 MicroBlaze writes a valid IMAGE_ID, then writes START once while idle. The accelerator latches the ID, clears DONE, sets BUSY, and autonomously runs input fetch through argmax in custom SystemVerilog. Accept IMAGE_ID writes only while idle. Ignore START writes while busy or with an out-of-range ID. Atomically publish prediction, all logits, and the cycle count on the result commit edge, drop BUSY, and set DONE. Count elapsed accelerator clocks from the accepted start edge to the result commit edge. Completion takes precedence over a simultaneous DONE clear. Hold the published result until the next completion. Software must wait for DONE before reading a new result. Reset clears control, selection, and result registers.
 
-Expose the same start, image ID, status, and result signals at the standalone inference core so simulation can drive the core and read golden tensors directly. MicroBlaze and the AXI4-Lite wrapper belong to a subsequent milestone, as does HDMI display using the paired grayscale bank.
+Milestone 2B implements the standalone AXI4-Lite wrapper and adds sticky ERROR for invalid image starts and core failures. The [Milestone 2B integration contract](milestone_2b.md#axi4-lite-integration) defines those cases and the core-side signals. Use those signals directly in standalone inference simulation. The MicroBlaze block design and HDMI display remain future integration work.

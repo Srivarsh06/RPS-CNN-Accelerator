@@ -1,6 +1,8 @@
 # Simulation build output
 obj_xsim/
+obj_xsim_*/
 obj_mac/
+obj_sim/
 xsim.dir/
 *.jou
 *.log
@@ -15,6 +17,7 @@ xsim.dir/
 *.sim/
 *.ip_user_files/
 *.gen/
+vivado/milestone_2b_synth/
 
 # Python
 __pycache__/

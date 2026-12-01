@@ -54,7 +54,8 @@ input 1x32x32 -> conv3x3 1->4 -> ReLU -> maxpool2 -> 4x15x15
 - [x] On-board MAC self-test: 50 trials x 4 lanes checked against Python on the XC7S50; 550 cycles (5.5 us);
       meets 100 MHz with 0.81 ns slack, 566 LUTs / 196 FFs / 1 BRAM (docs/selftest_*.txt)
 - [x] Milestone 2A: INT8 quantization, BRAM export, and bit-exact reference
-- [ ] Subsequent milestones: autonomous inference RTL, MicroBlaze/AXI4-Lite, and HDMI
+- [x] Milestone 2B: requantization RTL, deployment ROMs, activation BRAM, and standalone AXI4-Lite
+- [ ] Subsequent milestones: autonomous inference RTL, MicroBlaze integration, and HDMI
 
 ## Milestone 2A reproduction
 
@@ -90,5 +91,8 @@ caught the injected fault with four lane errors. The self-test top synthesized
 on the XC7S50 with zero errors or critical warnings.
 
 See [quantization.md](docs/quantization.md) for the arithmetic and address
-contract, confusion matrix, ranges, accumulator bounds, and proposed
+contract, confusion matrix, ranges, accumulator bounds, and
 MicroBlaze register map.
+
+See [Milestone 2B RTL foundations](docs/milestone_2b.md) for interfaces, cycle
+timing, verification and synthesis commands, utilization, and Milestone 3A integration.

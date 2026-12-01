@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Run the MAC engine testbench with Verilator.  Usage: ./sim.sh
-# (Needs Verilator >=5 with C++20; in Vivado just add rtl/*.sv as design sources and tb/*.sv as simulation sources.)
-set -e
+# Run all standalone RTL tests with Verilator 5 and a C++20 compiler.
+set -euo pipefail
 cd "$(dirname "$0")"
-verilator --binary --timing -Wno-fatal -CFLAGS -std=c++20 --top-module tb_mac_engine \
-  rtl/mac_lane.sv rtl/mac_engine.sv tb/tb_mac_engine.sv -Mdir obj_mac >/dev/null
-./obj_mac/Vtb_mac_engine
+mkdir -p obj_sim
+cp mem/selftest_*.mem mem/milestone_2a/{images_int8,images_gray,*_weights,*_biases,requant_multipliers,requant_shifts}.mem \
+   tb/fixtures/requant_vectors.mem obj_sim/
+for top in tb_mac_engine tb_selftest_top tb_requantize tb_model_memories tb_activation_bram tb_inference_axi_lite; do
+  verilator --binary --timing -Wno-fatal -CFLAGS -std=c++20 --top-module "$top" \
+    rtl/*.sv "tb/$top.sv" -Mdir "obj_sim/$top" >/dev/null
+  (cd obj_sim && "./$top/V$top")
+done

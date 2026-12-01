@@ -31,7 +31,7 @@ module tb_mac_engine;
                 end
         end
         if (errors == 0) $display("PASS: mac_engine matched reference on 50 trials x 4 lanes");
-        else             $display("FAIL: %0d mismatches", errors);
+        else             $fatal(1, "FAIL: %0d mismatches", errors);
         $finish;
     end
 endmodule

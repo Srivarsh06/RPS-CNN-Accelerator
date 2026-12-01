@@ -1,3 +1,5 @@
 # Match the exporter byte-for-byte on Windows checkouts.
 mem/milestone_2a/*.mem text eol=lf
 mem/milestone_2a/*.json text eol=lf
+tb/fixtures/*.mem text eol=lf
+sim.sh text eol=lf

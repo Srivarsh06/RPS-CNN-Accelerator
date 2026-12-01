@@ -1,10 +1,29 @@
 @echo off
-rem Run the MAC engine testbench with Vivado's xsim (Windows).  Usage: sim_xsim.bat
-rem Edit VIVADO if Vivado is installed somewhere else.
-set VIVADO=C:\Xilinx\Vivado\2022.2\bin
-cd /d "%~dp0"
-if not exist obj_xsim mkdir obj_xsim
-cd obj_xsim
-call "%VIVADO%\xvlog.bat" -sv ..\rtl\mac_lane.sv ..\rtl\mac_engine.sv ..\tb\tb_mac_engine.sv || exit /b 1
-call "%VIVADO%\xelab.bat" tb_mac_engine -s tb_sim || exit /b 1
-call "%VIVADO%\xsim.bat" tb_sim -R
+setlocal
+rem Run all standalone RTL tests with Vivado XSim. Set VIVADO to override the bin directory.
+if not defined VIVADO set "VIVADO=C:\Xilinx\Vivado\2022.2\bin"
+if not defined RPS_XSIM_BUILD set "RPS_XSIM_BUILD=obj_xsim"
+pushd "%~dp0" || exit /b 1
+if not exist "%RPS_XSIM_BUILD%" mkdir "%RPS_XSIM_BUILD%" || exit /b 1
+cd "%RPS_XSIM_BUILD%" || exit /b 1
+for %%F in (..\mem\selftest_*.mem ..\tb\fixtures\requant_vectors.mem) do (
+    copy /y "%%F" . >nul || exit /b 1
+)
+for %%F in (images_int8 images_gray conv1_weights conv2_weights fc_weights conv1_biases conv2_biases fc_biases requant_multipliers requant_shifts) do (
+    copy /y "..\mem\milestone_2a\%%F.mem" . >nul || exit /b 1
+)
+set "SOURCES="
+for %%F in (..\rtl\*.sv ..\tb\tb_*.sv) do call :source "%%F"
+call "%VIVADO%\xvlog.bat" -sv %SOURCES% || exit /b 1
+for %%T in (tb_mac_engine tb_selftest_top tb_requantize tb_model_memories tb_activation_bram tb_inference_axi_lite) do (
+    if exist %%T.log del %%T.log
+    call "%VIVADO%\xelab.bat" %%T -s %%T_snapshot || exit /b 1
+    call "%VIVADO%\xsim.bat" %%T_snapshot -R -log %%T.log || exit /b 1
+    findstr /b /c:"PASS:" %%T.log >nul || exit /b 1
+)
+popd
+exit /b 0
+
+:source
+set SOURCES=%SOURCES% %1
+exit /b 0

@@ -17,7 +17,7 @@ module tb_selftest_top;
         repeat (5) @(posedge Clk); #1 reset = 0;
         fork
             wait (good.done && bad.done);
-            begin repeat (2000) @(posedge Clk); $display("TIMEOUT: self-test never finished"); $finish; end
+            begin repeat (2000) @(posedge Clk); $fatal(1, "TIMEOUT: self-test never finished"); end
         join_any
         @(posedge Clk); #1;
         $display("as built:       %s, %0d lane errors, %0d cycles", good.pass ? "PASS" : "FAIL", good.errors, good.cycles);
@@ -25,7 +25,7 @@ module tb_selftest_top;
         if (good.pass && !bad.pass && good.digA[0] == 8'h73 && bad.digA[0] == 8'h71)
             $display("PASS: self-test passes on correct hardware and catches the injected fault");
         else
-            $display("FAIL: self-test did not behave as expected");
+            $fatal(1, "FAIL: self-test did not behave as expected");
         $finish;
     end
 endmodule
