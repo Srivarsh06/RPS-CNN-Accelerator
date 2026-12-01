@@ -24,6 +24,7 @@ foreach {simset top} {
     sim_memory tb_model_memories
     sim_activation tb_activation_bram
     sim_axi tb_inference_axi_lite
+    sim_conv1_pool1 tb_conv1_pool1
 } {
     if {$simset ne "sim_1"} {
         create_fileset -simset $simset
@@ -31,6 +32,13 @@ foreach {simset top} {
     add_files -fileset $simset [file join $root tb ${top}.sv]
     if {$simset eq "sim_requantize"} {
         add_files -fileset $simset [file join $root tb fixtures requant_vectors.mem]
+    }
+    if {$simset eq "sim_conv1_pool1"} {
+        foreach tensor {acc q relu pool} {
+            set fixture [file join $root mem milestone_2a expected_conv1_${tensor}.mem]
+            add_files -fileset $simset $fixture
+            set_property used_in simulation [get_files -of_objects [get_filesets $simset] $fixture]
+        }
     }
     set_property top $top [get_filesets $simset]
     set_property top_lib xil_defaultlib [get_filesets $simset]

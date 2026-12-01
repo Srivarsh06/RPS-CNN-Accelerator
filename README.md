@@ -19,17 +19,18 @@ mem/                  MAC self-test ROMs and Milestone 2A model, image, and gold
 constraints/          Urbana .xdc (clock, reset button, HEX displays)
 docs/                 notes, synthesis reports
 create_vivado_project.tcl   builds vivado/rps_cnn.xpr (XC7S50)
-sim.sh / sim_xsim.bat       run MAC testbench from the command line (Verilator / xsim)
+sim.sh / sim_xsim.bat       run the standalone RTL regressions (Verilator / XSim)
 ```
 
 ## Running
 **Vivado (simulation + synthesis).** The project is committed as `vivado/rps_cnn.xpr`; open it in Vivado 2022.2.
 If it is missing or broken, regenerate it from the Vivado Tcl console: `cd <repo>; source create_vivado_project.tcl`.
-- Simulation: Flow Navigator → Run Simulation → Run Behavioral Simulation. Two simulation sets
-  (right-click one in the Sources panel → Make Active):
+- Simulation: Make a simulation set active in the Sources panel, then run behavioral simulation.
   - `sim_1` (MAC unit test) prints `PASS: mac_engine matched reference on 50 trials x 4 lanes`.
   - `sim_selftest` runs the whole board self-test twice, as built (PASS) and with an injected bit
     flip (FAIL), and prints `PASS: self-test passes on correct hardware and catches the injected fault`.
+  - `sim_conv1_pool1` checks the standalone Conv1 and Pool1 datapath against all eight exported images.
+  - `sim_requantize`, `sim_memory`, `sim_activation`, and `sim_axi` cover the Milestone 2B blocks.
 - Hardware: Generate Bitstream → Open Hardware Manager → Program Device (top = `selftest_top`).
   Press and release the reset button: HEX A shows `----` then `PASS`/`FAIL`, HEX B the cycle count (`0226` = 550).
 
@@ -55,7 +56,8 @@ input 1x32x32 -> conv3x3 1->4 -> ReLU -> maxpool2 -> 4x15x15
       meets 100 MHz with 0.81 ns slack, 566 LUTs / 196 FFs / 1 BRAM (docs/selftest_*.txt)
 - [x] Milestone 2A: INT8 quantization, BRAM export, and bit-exact reference
 - [x] Milestone 2B: requantization RTL, deployment ROMs, activation BRAM, and standalone AXI4-Lite
-- [ ] Subsequent milestones: autonomous inference RTL, MicroBlaze integration, and HDMI
+- [x] Milestone 3A: standalone Conv1, ReLU, and Pool1 with bit-exact verification
+- [ ] Subsequent milestones: Conv2, FC, MicroBlaze integration, and HDMI
 
 ## Milestone 2A reproduction
 
@@ -96,3 +98,6 @@ MicroBlaze register map.
 
 See [Milestone 2B RTL foundations](docs/milestone_2b.md) for interfaces, cycle
 timing, verification and synthesis commands, utilization, and Milestone 3A integration.
+
+See [Milestone 3A integration](docs/milestone_3a.md) for the standalone interface,
+pipeline, bit-exact verification, and XC7S50 synthesis and routed timing results.

@@ -18,6 +18,7 @@ xsim.dir/
 *.ip_user_files/
 *.gen/
 vivado/milestone_2b_synth/
+vivado/milestone_3a_synth/
 
 # Python
 __pycache__/
