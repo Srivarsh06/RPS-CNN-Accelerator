@@ -13,10 +13,13 @@ python/int8_reference.py   integer CNN with hardware rounding and stage tensors
 python/export_mem.py  export packed FPGA ROMs and golden vectors -> mem/milestone_2a/
 python/test_milestone_2a.py  arithmetic tests and independent ROM decoding and replay
 rtl/                  SystemVerilog (mac_lane, mac_engine, inference_ctrl stub, cycle_counter,
-                      selftest_top + seg_display for the on-board MAC self-test)
+                      selftest_top + seg_display for the on-board MAC self-test,
+                      demo_control + video_overlay for the HDMI demo)
+rtl/board/            hdmi_demo_top (needs the Vivado project's clk_wiz_0)
+third_party/          RealDigital hdmi_tx encoder (BSD 3-Clause), as used in Lab 7
 tb/                   self-checking testbenches
 mem/                  MAC self-test ROMs and Milestone 2A model, image, and golden ROMs
-constraints/          Urbana .xdc (clock, reset button, HEX displays)
+constraints/          Urbana .xdc: HDMI demo (default) and MAC self-test
 docs/                 notes, synthesis reports
 create_vivado_project.tcl   builds vivado/rps_cnn.xpr (XC7S50)
 sim.sh / sim_xsim.bat       run the standalone RTL regressions (Verilator / XSim)
@@ -40,8 +43,12 @@ Edits to RTL already included in the project are picked up from the source files
   - `sim_conv1_pool1` checks the standalone Conv1 and Pool1 datapath against all eight exported images.
   - `sim_two_layer_cnn` checks both convolution and pooling stages. Regenerate the project to add this simulation set.
   - `sim_requantize`, `sim_memory`, `sim_activation`, and `sim_axi` cover the Milestone 2B blocks.
-- Hardware: Generate Bitstream → Open Hardware Manager → Program Device (top = `selftest_top`).
-  Press and release the reset button: HEX A shows `----` then `PASS`/`FAIL`, HEX B the cycle count (`0226` = 550).
+  - `sim_video` checks one full HDMI frame; `sim_demo_control` runs the board control logic with the real CNN.
+- Hardware (default top `hdmi_demo_top`): Generate Bitstream → Open Hardware Manager → Program Device.
+  Connect a monitor to the HDMI port. SW2-SW0 pick an image; the screen shows it with the predicted class
+  (green) and the true class (yellow outline). See [HDMI board demo](docs/hdmi_demo.md).
+- MAC self-test instead: in Sources, right-click `selftest_top` → Set as Top, and make the
+  `constrs_selftest` constraint set active. HEX A shows `PASS`, HEX B the cycle count (`0226` = 550).
 
 **Python.** `pip install numpy torch pillow matplotlib`, then from `python/`:
 - `python evaluate.py` scores the saved model (seconds).
@@ -67,7 +74,10 @@ input 1x32x32 -> conv3x3 1->4 -> ReLU -> maxpool2 -> 4x15x15
 - [x] Milestone 2B: requantization RTL, deployment ROMs, activation BRAM, and standalone AXI4-Lite
 - [x] Milestone 3A: standalone Conv1, ReLU, and Pool1 with bit-exact verification
 - [x] Milestone 3B: shared two-layer RTL through Pool2 with bit-exact verification
-- [ ] Subsequent milestones: FC, argmax, MicroBlaze integration, and HDMI
+- [x] Milestone 4A: full CNN inference (FC + argmax), bit-exact
+- [x] HDMI board demo: Lab 7 video pipeline showing the image and prediction; 100 MHz CNN meets timing (+1.47 ns)
+- [x] HDMI demo running on the board with a monitor
+- [ ] Subsequent milestones: MicroBlaze + UART live input, game, speed comparison
 
 ## Milestone 2A reproduction
 
