@@ -184,7 +184,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(manifest["format"]["weight_lane_bits_msb_to_lsb"],
                          [[31, 24], [23, 16], [15, 8], [7, 0]])
         self.assertEqual([c["label"] for c in cases if c["role"] == "demo"], list(range(4)))
-        self.assertEqual([c["id"] for c in cases], list(range(len(cases))))
+        self.assertEqual([c["id"] for c in cases], list(range(8)))
         self.assertEqual(len({c["test_index"] for c in cases}), len(cases))
         self.assertTrue(any(c["role"] == "int8_misclassified" for c in cases))
         net = load_net()
@@ -192,7 +192,7 @@ class ExportTests(unittest.TestCase):
             model, metadata = calibrate(net, data["x_train"])
             pixels, truth = data["x_test"], data["y_test"]
         report, fp, reference = evaluate(net, pixels, truth, model, metadata)
-        self.assertEqual((report["test_images"], report["fp32_correct"]), (216, 190))
+        self.assertEqual((report["test_images"], report["fp32_correct"]), (216, 200))
         self.assertGreaterEqual(report["int8_minus_fp32_percentage_points"], -2)
         self.assertEqual(cases, select_cases(truth, fp, reference["prediction"]))
         self.assertEqual(manifest["quantization"]["input_peak_gray"], model.input_peak)

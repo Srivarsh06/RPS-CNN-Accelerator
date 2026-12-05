@@ -28,3 +28,8 @@ vivado/milestone_4a_synth/
 __pycache__/
 *.pyc
 .venv/
+
+# MicroBlaze hardware export and Vitis workspace
+/vivado/*.xsa
+/sw/workspace/
+.metadata/

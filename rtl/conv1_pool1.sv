@@ -2,7 +2,10 @@
 
 module conv1_pool1 #(
     parameter bit TWO_LAYERS = 1'b0,
-    parameter bit FULL_NETWORK = 1'b0
+    parameter bit FULL_NETWORK = 1'b0,
+    // Accept image ID 8 and read its INT8 pixels from the upload port instead of the
+    // image ROM. The port has the ROM's timing: data one cycle after an enabled read.
+    parameter bit UPLOAD_IMAGE = 1'b0
 ) (
     input  logic               clk,
     input  logic               rst,
@@ -16,7 +19,10 @@ module conv1_pool1 #(
     input  logic        [10:0] activation_read_addr,
     output wire signed  [7:0]  activation_read_data,
     output logic        [1:0]  prediction,
-    output logic signed [31:0] logit [0:3]
+    output logic signed [31:0] logit [0:3],
+    output wire                upload_read_en,
+    output wire         [9:0]  upload_read_pixel,
+    input  logic signed [7:0]  upload_read_data
 );
     typedef enum logic [2:0] {IDLE, ISSUE, DRAIN, LOAD_CONV2, FC_ISSUE, FC_DRAIN, ARGMAX} state_t;
     state_t state;
@@ -25,6 +31,7 @@ module conv1_pool1 #(
     // Each Conv2 group visits its unpooled border before starting this walk.
     localparam logic [7:0] LAST_TILE = 8'd224;
     logic [2:0] selected_image;
+    logic selected_upload;
     logic [3:0] tile_row, tile_col;
     logic [7:0] tile_index;
     logic [1:0] position;
@@ -34,7 +41,7 @@ module conv1_pool1 #(
     logic [1:0] input_channel;
     logic [3:0] border_row, border_col;
 
-    wire accept = !rst && state == IDLE && start && image_id[7:3] == 0;
+    wire accept = !rst && state == IDLE && start && (image_id[7:3] == 0 || (UPLOAD_IMAGE && image_id == 8'd8));
     wire issue = !rst && state == ISSUE;
     localparam bit HAS_CONV2 = TWO_LAYERS || FULL_NETWORK;
     localparam logic [10:0] POOL2_BASE = 11'd900;
@@ -150,6 +157,9 @@ module conv1_pool1 #(
 
     assign busy = state != IDLE;
 
+    assign upload_read_en = UPLOAD_IMAGE && issue && !layer2 && selected_upload;
+    assign upload_read_pixel = {pixel_row, pixel_col};
+
     image_roms images (
         .clk(clk), .int8_en(issue && !layer2), .int8_image_id(selected_image),
         .int8_pixel({pixel_row, pixel_col}), .int8_data(image_data),
@@ -204,6 +214,7 @@ module conv1_pool1 #(
             case (state)
                 IDLE: if (accept) begin
                     selected_image <= image_id[2:0];
+                    selected_upload <= UPLOAD_IMAGE && image_id[3];
                     tile_row <= '0;
                     tile_col <= '0;
                     tile_index <= '0;
@@ -320,7 +331,7 @@ module conv1_pool1 #(
         mac_first <= rom_first;
         mac_last <= rom_last;
         capture <= !rst && mac_valid && mac_last;
-        mac_a <= rom_from_bram ? ram_data : image_data;
+        mac_a <= rom_from_bram ? ram_data : (UPLOAD_IMAGE && selected_upload) ? upload_read_data : image_data;
         for (int lane = 0; lane < 4; lane++)
             mac_w[lane] <= weight_lane[lane];
 

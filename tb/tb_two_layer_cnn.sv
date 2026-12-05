@@ -45,8 +45,8 @@ module tb_two_layer_cnn #(parameter bit FULL_NETWORK = 1'b0);
     bit [3:0] winning_classes;
     int misclassifications = 0, disagreements = 0;
     // The manifest records ground truth and FP32 predictions independently of the INT8 trace.
-    localparam logic [1:0] LABEL [0:7] = '{0, 1, 2, 3, 0, 1, 2, 2};
-    localparam logic [1:0] FP32 [0:7] = '{0, 1, 2, 3, 1, 0, 0, 1};
+    localparam logic [1:0] LABEL [0:7] = '{0, 1, 2, 3, 0, 1, 0, 0};
+    localparam logic [1:0] FP32 [0:7] = '{0, 1, 2, 3, 1, 0, 3, 0};
 
     // Expose the signed pre-ReLU boundary with the same arithmetic in simulation.
     wire q_valid;
@@ -499,17 +499,17 @@ module tb_two_layer_cnn #(parameter bit FULL_NETWORK = 1'b0);
             run_image(id, id == 0, 1);
             if (FULL_NETWORK) begin
                 winning_classes[prediction] = 1'b1;
-                if ((prediction != LABEL[id]) != (id inside {[4:6]}) ||
-                    (prediction != FP32[id]) != (id == 7))
+                if ((prediction != LABEL[id]) != (id inside {[4:5]}) ||
+                    (prediction != FP32[id]) != (id == 6))
                     $fatal(1, "Image %0d did not reproduce the manifest accuracy case", id);
                 misclassifications += int'(prediction != LABEL[id]);
                 disagreements += int'(prediction != FP32[id]);
             end
         end
         if (FULL_NETWORK) begin
-            if (winning_classes !== 4'b1111 || misclassifications != 3 || disagreements != 1)
+            if (winning_classes !== 4'b1111 || misclassifications != 2 || disagreements != 1)
                 $fatal(1, "Missing a winning class or an accuracy case");
-            $display("Eight-image FC totals: 32 raw accumulators, 32 logits, 8 predictions, 3 misclassifications, 1 FP32 disagreement");
+            $display("Eight-image FC totals: 32 raw accumulators, 32 logits, 8 predictions, 2 misclassifications, 1 FP32 disagreement");
         end
         $display("Eight-image totals: 28800 Conv1 and 10816 Conv2 samples at each of raw, biased, requantized and ReLU; 7200 Pool1 and 2304 Pool2 writes and readbacks");
 

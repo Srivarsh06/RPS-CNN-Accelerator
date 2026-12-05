@@ -17,7 +17,7 @@ set "SOURCES="
 for %%F in (..\rtl\*.sv ..\tb\tb_*.sv) do call :source "%%F"
 call "%VIVADO%\xvlog.bat" -sv %SOURCES% || exit /b 1
 set "TESTS=%*"
-if not defined TESTS set "TESTS=tb_mac_engine tb_selftest_top tb_requantize tb_model_memories tb_activation_bram tb_inference_axi_lite tb_conv1_pool1 tb_two_layer_cnn tb_cnn_argmax tb_full_cnn tb_video_overlay tb_demo_control"
+if not defined TESTS set "TESTS=tb_mac_engine tb_selftest_top tb_requantize tb_model_memories tb_activation_bram tb_inference_axi_lite tb_conv1_pool1 tb_two_layer_cnn tb_cnn_argmax tb_full_cnn tb_video_overlay tb_demo_control tb_cnn_upload_system"
 set "FAILED=0"
 for %%T in (%TESTS%) do (
     call :run_test %%T || set "FAILED=1"

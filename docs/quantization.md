@@ -74,6 +74,10 @@ These byte counts exclude BRAM geometry and alignment. A streaming design that w
 
 ## Measured test results
 
+> These are the original model's numbers. The model was retrained on December 4, 2026
+> (same architecture): FP32 200/216, INT8 203/216 (93.98%). See [accuracy.md](accuracy.md);
+> `mem/milestone_2a/metrics.json` always has the current numbers.
+
 The saved FP32 model scored 190/216 (87.96%). The INT8 reference scored 191/216 (88.43%), a change of +0.46 percentage points. Predictions agreed on 215/216 images (99.54%). The INT8 confusion matrix uses true classes for rows and predicted classes for columns.
 
 | True / predicted | rock | paper | scissors | none |

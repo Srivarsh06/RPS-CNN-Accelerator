@@ -13,6 +13,7 @@ module full_cnn (
     output wire        [31:0]  cycle_count
 );
     conv1_pool1 #(.FULL_NETWORK(1'b1)) core (
-        .activation_read_en(1'b0), .activation_read_addr(11'd0), .activation_read_data(), .*
+        .activation_read_en(1'b0), .activation_read_addr(11'd0), .activation_read_data(),
+        .upload_read_en(), .upload_read_pixel(), .upload_read_data(8'sd0), .*
     );
 endmodule

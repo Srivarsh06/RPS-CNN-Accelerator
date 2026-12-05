@@ -28,10 +28,12 @@ Expected results for the eight exported images, from `mem/milestone_2a/expected_
 | 3 | none | none | green NONE, outlined |
 | 4 | rock | paper | green PAPER, ROCK outlined |
 | 5 | paper | rock | green ROCK, PAPER outlined |
-| 6 | scissors | rock | green ROCK, SCISSORS outlined |
-| 7 | scissors | scissors | green SCISSORS, outlined |
+| 6 | rock | rock | green ROCK, outlined (the FP32 model said none) |
+| 7 | rock | rock | green ROCK, outlined |
 
-Images 4–6 are the INT8 model's deliberate misclassification examples.
+Images 4–5 are the INT8 model's misclassification examples; image 6 is where the INT8 and
+FP32 models disagree. (Retrained model, see [accuracy.md](accuracy.md); the previous model's
+images 6–7 were scissors.)
 
 ## Structure
 

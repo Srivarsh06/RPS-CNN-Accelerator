@@ -12,14 +12,21 @@ python/quantize.py    calibrate the saved checkpoint on training images and scor
 python/int8_reference.py   integer CNN with hardware rounding and stage tensors
 python/export_mem.py  export packed FPGA ROMs and golden vectors -> mem/milestone_2a/
 python/test_milestone_2a.py  arithmetic tests and independent ROM decoding and replay
+python/export_c_model.py  model + demo images as a C header for the MicroBlaze baseline
+python/fpga_client.py  laptop side of the MicroBlaze system (send photos, baseline, eval, game)
 rtl/                  SystemVerilog (mac_lane, mac_engine, inference_ctrl stub, cycle_counter,
                       selftest_top + seg_display for the on-board MAC self-test,
-                      demo_control + video_overlay for the HDMI demo)
-rtl/board/            hdmi_demo_top (needs the Vivado project's clk_wiz_0)
+                      demo_control + video_overlay for the HDMI demo,
+                      cnn_upload_system: AXI4-Lite CNN peripheral with an uploaded image)
+rtl/board/            mb_cnn_top (MicroBlaze system, default) and hdmi_demo_top
+                      (need the Vivado project's clk_wiz_0 / mb_block)
+sw/rps_app/src/       MicroBlaze C application: UART protocol, CNN driver, software
+                      baseline, rock-paper-scissors predictor
+scripts/              mb_block.tcl (block design), build_mb.tcl, build_sw.tcl, run_sw.tcl
 third_party/          RealDigital hdmi_tx encoder (BSD 3-Clause), as used in Lab 7
 tb/                   self-checking testbenches
 mem/                  MAC self-test ROMs and Milestone 2A model, image, and golden ROMs
-constraints/          Urbana .xdc: HDMI demo (default) and MAC self-test
+constraints/          Urbana .xdc: MicroBlaze system (default), HDMI demo, MAC self-test
 docs/                 notes, synthesis reports
 create_vivado_project.tcl   builds vivado/rps_cnn.xpr (XC7S50)
 sim.sh / sim_xsim.bat       run the standalone RTL regressions (Verilator / XSim)
@@ -43,10 +50,14 @@ Edits to RTL already included in the project are picked up from the source files
   - `sim_conv1_pool1` checks the standalone Conv1 and Pool1 datapath against all eight exported images.
   - `sim_two_layer_cnn` checks both convolution and pooling stages. Regenerate the project to add this simulation set.
   - `sim_requantize`, `sim_memory`, `sim_activation`, and `sim_axi` cover the Milestone 2B blocks.
-  - `sim_video` checks one full HDMI frame; `sim_demo_control` runs the board control logic with the real CNN.
-- Hardware (default top `hdmi_demo_top`): Generate Bitstream → Open Hardware Manager → Program Device.
-  Connect a monitor to the HDMI port. SW2-SW0 pick an image; the screen shows it with the predicted class
-  (green) and the true class (yellow outline). See [HDMI board demo](docs/hdmi_demo.md).
+  - `sim_video` checks one full HDMI frame (stored image, and uploaded image in game mode);
+    `sim_demo_control` runs the board control logic with the real CNN.
+  - `sim_hdmi_top` decodes the HDMI TMDS output of `hdmi_demo_top` back into pixels and compares a whole frame (~15 min).
+  - `sim_upload` uploads all eight images over AXI and checks the logits are bit-exact.
+- Hardware (default top `mb_cnn_top`): MicroBlaze + UART + CNN + HDMI. Build and run it with the
+  scripts, then drive it from the laptop. See [MicroBlaze system](docs/microblaze.md).
+- Switch-only HDMI demo instead: set `hdmi_demo_top` as top and make `constrs_hdmi_demo` active.
+  SW2-SW0 pick an image; see [HDMI board demo](docs/hdmi_demo.md).
 - MAC self-test instead: in Sources, right-click `selftest_top` → Set as Top, and make the
   `constrs_selftest` constraint set active. HEX A shows `PASS`, HEX B the cycle count (`0226` = 550).
 
@@ -96,11 +107,15 @@ python -m unittest discover -s python -p test_milestone_2a.py -v
 
 | Metric | Measured result |
 | --- | ---: |
-| FP32 test accuracy | 190/216 (87.96%) |
-| INT8 test accuracy | 191/216 (88.43%) |
-| INT8 minus FP32 | +0.46 percentage points |
-| Prediction agreement | 215/216 (99.54%) |
-| INT8 clipping rate | 0% on the input and both convolution outputs |
+| FP32 test accuracy | 200/216 (92.59%) |
+| INT8 test accuracy | 203/216 (93.98%), also measured on the board |
+| INT8 minus FP32 | +1.39 percentage points |
+| Prediction agreement | 213/216 (98.61%) |
+| INT8 clipping rate | 0% on the input and Conv2, 2 of 777,600 Conv1 values |
+
+Retrained December 4, 2026 with rotation/scale augmentation, label smoothing, and 300 epochs
+(was 191/216 = 88.43% INT8); the architecture and hardware are unchanged. See
+[accuracy](docs/accuracy.md).
 
 The eight Python tests include independent decoding of all 20 exported ROMs and
 scalar replay of all eight exported images. The model ROMs use 1,550 payload

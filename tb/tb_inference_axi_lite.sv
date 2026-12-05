@@ -25,7 +25,8 @@ module tb_inference_axi_lite;
     integer edge_number = 0, start_edge = 0, starts = 0, completions = 0;
     logic [31:0] expected_cycles;
 
-    inference_axi_lite dut (.*);
+    inference_axi_lite dut (.core_upload(), .upload_int8_we(), .upload_gray_we(),
+        .upload_word(), .upload_data(), .upload_strb(), .*);
 
     function automatic logic signed [31:0] mock_logit(input logic [2:0] id, input int lane);
         return 32'sd100 * $signed({29'd0, id}) - 32'sd550 + lane * 32'sd13;

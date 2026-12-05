@@ -32,15 +32,19 @@ class RPSNet(nn.Module):
 
 
 def augment(x):
-    """x: (B,1,32,32) in [0,1]. Random shift +-3px, horizontal flip, brightness/contrast jitter."""
+    """x: (B,1,32,32) in [0,1]. Random horizontal flip, rotation +-15 deg, scale +-10%,
+    shift +-3 px (one affine warp, edges replicated), then brightness/contrast jitter."""
     B = x.shape[0]
     flip = torch.rand(B) < 0.5
     x = torch.where(flip[:, None, None, None], x.flip(3), x)
-    pad = F.pad(x, (3, 3, 3, 3), mode="replicate")
-    out = torch.empty_like(x)
-    for i in range(B):
-        dy, dx = np.random.randint(0, 7, 2)
-        out[i] = pad[i, :, dy:dy + 32, dx:dx + 32]
+    angle = (torch.rand(B) * 2 - 1) * (15 * np.pi / 180)
+    scale = 1 + (torch.rand(B) * 2 - 1) * 0.1
+    theta = torch.zeros(B, 2, 3)
+    theta[:, 0, 0] = torch.cos(angle) / scale; theta[:, 0, 1] = -torch.sin(angle) / scale
+    theta[:, 1, 0] = torch.sin(angle) / scale; theta[:, 1, 1] = torch.cos(angle) / scale
+    theta[:, :, 2] = (torch.rand(B, 2) * 2 - 1) * (3 / 16)   # 3 px; 32 px span 2 units
+    grid = F.affine_grid(theta, x.shape, align_corners=False)
+    out = F.grid_sample(x, grid, padding_mode="border", align_corners=False)
     c = 1 + 0.3 * (torch.rand(B, 1, 1, 1) - .5) * 2
     b = 0.15 * (torch.rand(B, 1, 1, 1) - .5) * 2
     return ((out - .5) * c + .5 + b).clamp(0, 1)
@@ -55,13 +59,14 @@ def main():
 
     net = RPSNet()
     opt = torch.optim.Adam(net.parameters(), 3e-3, weight_decay=1e-4)
-    EPOCHS, BS = 150, 32
+    # Recipe picked by 4-fold cross-validation on the training set (docs/accuracy.md)
+    EPOCHS, BS = 300, 32
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 6e-3, total_steps=EPOCHS * ((len(xtr) + BS - 1) // BS))
     for ep in range(EPOCHS):
         net.train(); perm = torch.randperm(len(xtr)); tl = 0
         for i in range(0, len(xtr), BS):
             idx = perm[i:i + BS]
-            loss = F.cross_entropy(net(augment(xtr[idx])), ytr[idx])
+            loss = F.cross_entropy(net(augment(xtr[idx])), ytr[idx], label_smoothing=0.1)
             opt.zero_grad(); loss.backward(); opt.step(); sched.step(); tl += loss.item() * len(idx)
         if ep % 10 == 9 or ep == EPOCHS - 1:
             net.eval()

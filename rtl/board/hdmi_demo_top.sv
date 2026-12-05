@@ -25,7 +25,7 @@ module hdmi_demo_top (
     output logic [2:0]  hdmi_tmds_data_n
 );
     // Ground-truth class of each exported image (mem/milestone_2a/manifest.json "label")
-    localparam logic [1:0] TRUTH [8] = '{2'd0, 2'd1, 2'd2, 2'd3, 2'd0, 2'd1, 2'd2, 2'd2};
+    localparam logic [1:0] TRUTH [8] = '{2'd0, 2'd1, 2'd2, 2'd3, 2'd0, 2'd1, 2'd0, 2'd0};
 
     // MMCM reset is tied off so the reset button doesn't make the monitor re-sync.
     logic clk_100MHz, clk_25MHz, clk_125MHz, locked;
@@ -105,7 +105,8 @@ module hdmi_demo_top (
     logic [7:0] red, green, blue;
     video_overlay video (
         .clk(clk_25MHz), .rst(pix_rst),
-        .image_id(pix_id), .prediction(pix_pred), .truth(TRUTH[pix_id]), .result_valid(pix_valid),
+        .image_id(pix_id), .show_upload(1'b0), .upload_pixel(), .upload_gray(8'd0),
+        .prediction(pix_pred), .truth(TRUTH[pix_id]), .truth_valid(1'b1), .result_valid(pix_valid), .game(24'd0),
         .hsync, .vsync, .vde, .red, .green, .blue
     );
 

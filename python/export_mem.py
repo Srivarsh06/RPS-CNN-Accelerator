@@ -11,6 +11,7 @@ from quantize import CLASSES, DATASET, ROOT, calibrate, evaluate, load_net
 
 
 MEM_DIR = ROOT / "mem/milestone_2a"
+NUM_IMAGES = 8   # image ROM depth 8192 = 8 x 32 x 32 (rtl/sync_model_rom.sv)
 
 
 def write_mem(path, words, bits, signed=False):
@@ -60,6 +61,17 @@ def select_cases(truth, fp, pred):
         if index not in {case["test_index"] for case in cases}:
             add(index, "fp32_int8_disagreement")
             break
+    # The hardware image ROM holds exactly NUM_IMAGES images: drop the lowest-priority
+    # cases, or fill with more correctly classified images, one class at a time.
+    del cases[NUM_IMAGES:]
+    label = 0
+    while len(cases) < NUM_IMAGES:
+        used = {case["test_index"] for case in cases}
+        candidates = [i for i in np.flatnonzero((truth == label) & (fp == label) & (pred == label))
+                      if i not in used]
+        if candidates:
+            add(candidates[0], "demo_extra")
+        label = (label + 1) % len(CLASSES)
     return cases
 
 

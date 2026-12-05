@@ -14,5 +14,6 @@ module two_layer_cnn (
     output wire signed  [7:0]  activation_read_data
 );
     // The integrated instance owns the read port while busy. Read back after done.
-    conv1_pool1 #(.TWO_LAYERS(1'b1)) core (.prediction(), .logit(), .*);
+    conv1_pool1 #(.TWO_LAYERS(1'b1)) core (.prediction(), .logit(),
+        .upload_read_en(), .upload_read_pixel(), .upload_read_data(8'sd0), .*);
 endmodule

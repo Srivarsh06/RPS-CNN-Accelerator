@@ -29,12 +29,21 @@ set_property -dict [list \
     CONFIG.RESET_PORT {reset} \
 ] [get_ips clk_wiz_0]
 
-# Default board top: HDMI demo (constrs_1). The MAC self-test keeps its own pin file in
-# constrs_selftest; to build it, set selftest_top as top and make constrs_selftest active.
-add_files -fileset constrs_1 [file join $root constraints urbana_hdmi_demo.xdc]
+# MicroBlaze block design (UART, timer, game GPIO, AXI master port for the CNN)
+source [file join $root scripts mb_block.tcl]
+make_wrapper -files [get_files mb_block.bd] -top
+add_files -norecurse [file join $project_dir rps_cnn.gen sources_1 bd mb_block hdl mb_block_wrapper.v]
+
+# Default board top: MicroBlaze + CNN + HDMI (constrs_1). The other two board tops keep
+# their own pin files; to build one, set it as top and make its constraint set active:
+#   hdmi_demo_top  constrs_hdmi_demo   (switch-driven CNN demo, no processor)
+#   selftest_top   constrs_selftest    (MAC self-test)
+add_files -fileset constrs_1 [file join $root constraints urbana_mb_cnn.xdc]
+create_fileset -constrset constrs_hdmi_demo
+add_files -fileset constrs_hdmi_demo [file join $root constraints urbana_hdmi_demo.xdc]
 create_fileset -constrset constrs_selftest
 add_files -fileset constrs_selftest [file join $root constraints urbana_selftest.xdc]
-set_property top hdmi_demo_top [get_filesets sources_1]
+set_property top mb_cnn_top [get_filesets sources_1]
 update_compile_order -fileset sources_1
 
 # Select a simulation set with right-click -> Make Active in the Sources panel.
@@ -51,6 +60,8 @@ foreach {simset top} {
     sim_full_cnn tb_full_cnn
     sim_video tb_video_overlay
     sim_demo_control tb_demo_control
+    sim_hdmi_top tb_hdmi_demo_top
+    sim_upload tb_cnn_upload_system
 } {
     if {$simset ne "sim_1"} {
         create_fileset -simset $simset
@@ -62,13 +73,15 @@ foreach {simset top} {
     set golden_layers {}
     if {$simset eq "sim_conv1_pool1"} { set golden_layers {1} }
     if {$simset in {sim_two_layer_cnn sim_full_cnn}} { set golden_layers {1 2} }
-    if {$simset eq "sim_demo_control"} {
+    if {$simset in {sim_demo_control sim_hdmi_top}} {
         set fixture [file join $root mem milestone_2a expected_prediction.mem]
         add_files -fileset $simset $fixture
         set_property used_in simulation [get_files -of_objects [get_filesets $simset] $fixture]
     }
     if {$simset eq "sim_full_cnn"} {
         add_files -fileset $simset [file join $root tb tb_two_layer_cnn.sv]
+    }
+    if {$simset in {sim_full_cnn sim_upload}} {
         foreach tensor {logits prediction} {
             set fixture [file join $root mem milestone_2a expected_${tensor}.mem]
             add_files -fileset $simset $fixture

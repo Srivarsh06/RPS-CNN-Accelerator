@@ -1,7 +1,13 @@
 `timescale 1ns/1ps
 
 module inference_axi_lite #(
-    parameter integer ADDR_WIDTH = 12  // Must be at least 6; addresses are offsets.
+    parameter integer ADDR_WIDTH = 12,  // Must be at least 6; addresses are offsets.
+    // Uploaded-image extension (off by default). Adds image ID 8 and two write-only
+    // windows, 4 pixels per word with pixel 4k+i in byte lane i:
+    //   0x400-0x7FF  INT8 pixels for the CNN   0x800-0xBFF  grayscale pixels for display
+    // Window writes return OKAY while idle and SLVERR (ignored) while busy or misaligned.
+    // Needs ADDR_WIDTH >= 12.
+    parameter bit UPLOAD_IMAGE = 1'b0
 ) (
     input  logic                  aclk,
     input  logic                  aresetn,
@@ -30,7 +36,14 @@ module inference_axi_lite #(
     input  logic                  core_done,
     input  logic                  core_error,
     input  logic [1:0]            core_prediction,
-    input  logic signed [31:0]    core_logit [0:3]
+    input  logic signed [31:0]    core_logit [0:3],
+
+    output wire                   core_upload,     // selected ID is the uploaded image
+    output wire                   upload_int8_we,
+    output wire                   upload_gray_we,
+    output wire  [7:0]            upload_word,     // pixel / 4
+    output wire  [31:0]           upload_data,
+    output wire  [3:0]            upload_strb
 );
     localparam logic [ADDR_WIDTH-1:0] CONTROL     = 'h00;
     localparam logic [ADDR_WIDTH-1:0] STATUS      = 'h04;
@@ -42,11 +55,14 @@ module inference_axi_lite #(
     localparam logic [ADDR_WIDTH-1:0] LOGIT_NONE  = 'h1c;
     localparam logic [ADDR_WIDTH-1:0] CYCLE_COUNT = 'h20;
     localparam logic [1:0] OKAY = 2'b00, SLVERR = 2'b10;
+    localparam logic [7:0] NUM_IDS = UPLOAD_IMAGE ? 8'd9 : 8'd8;
 
     logic aw_pending, w_pending;
     logic [ADDR_WIDTH-1:0] write_addr;
     logic [7:0] write_byte, image_id;
     logic write_low_byte;
+    logic [31:0] write_data;
+    logic [3:0] write_strb;
     logic busy, done, error;
     logic [1:0] prediction;
     logic signed [31:0] logit [0:3];
@@ -59,8 +75,18 @@ module inference_axi_lite #(
     assign s_axi_arready = aresetn && !s_axi_rvalid;
     wire write_commit = aw_pending && w_pending && !s_axi_bvalid;
     wire start_request = write_commit && write_addr == CONTROL && write_low_byte && write_byte[0];
-    assign core_start = aresetn && start_request && !busy && image_id < 8;
+    assign core_start = aresetn && start_request && !busy && image_id < NUM_IDS;
     assign core_image_id = image_id[2:0];
+
+    wire [ADDR_WIDTH-1:0] window = write_addr >> 10;
+    wire window_write = UPLOAD_IMAGE && write_commit && write_addr[1:0] == 2'b00 &&
+                        (window == 1 || window == 2);
+    assign core_upload = UPLOAD_IMAGE && image_id == 8'd8;
+    assign upload_int8_we = window_write && !busy && window == 1;
+    assign upload_gray_we = window_write && !busy && window == 2;
+    assign upload_word = 8'(write_addr >> 2);
+    assign upload_data = write_data;
+    assign upload_strb = write_strb;
 
     // AWPROT and ARPROT are accepted without access restrictions.
     always_ff @(posedge aclk) begin
@@ -70,6 +96,8 @@ module inference_axi_lite #(
             write_addr <= '0;
             write_byte <= '0;
             write_low_byte <= 1'b0;
+            write_data <= '0;
+            write_strb <= '0;
             s_axi_bvalid <= 1'b0;
             s_axi_bresp <= OKAY;
             s_axi_rvalid <= 1'b0;
@@ -93,6 +121,8 @@ module inference_axi_lite #(
                 w_pending <= 1'b1;
                 write_byte <= s_axi_wdata[7:0];
                 write_low_byte <= s_axi_wstrb[0];
+                write_data <= s_axi_wdata;
+                write_strb <= s_axi_wstrb;
             end
             if (s_axi_bready)
                 s_axi_bvalid <= 1'b0;
@@ -102,9 +132,11 @@ module inference_axi_lite #(
                 w_pending <= 1'b0;
                 s_axi_bvalid <= 1'b1;
                 s_axi_bresp <= OKAY;
-                case (write_addr)
+                if (window_write)
+                    s_axi_bresp <= busy ? SLVERR : OKAY;
+                else case (write_addr)
                     CONTROL: begin
-                        if (start_request && !busy && image_id >= 8)
+                        if (start_request && !busy && image_id >= NUM_IDS)
                             error <= 1'b1;
                     end
                     STATUS: begin
