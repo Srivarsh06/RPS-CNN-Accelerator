@@ -142,7 +142,7 @@ def export(destination):
         for kind in ("parameters", "image", "verification")
     }
     manifest = {
-        "format_version": 1, "class_order": CLASSES, "quantization": metadata,
+        "format_version": 1, "class_order": CLASSES, "input": metadata["input"], "quantization": metadata,
         "arithmetic": {"zero_point": 0, "int8_clip": [QMIN, QMAX], "mac_product_bits": 16,
                        "accumulator_bits": 32, "requant_product_bits": 64,
                        "multiplier_signed_bits": 18, "rounding": "nearest_ties_away_from_zero",

@@ -156,8 +156,17 @@ def cmd_baseline(board, args):
     print(f"Speedup: {s / h:.1f}x   software and hardware logits {'identical' if ok else 'DIFFER'}")
 
 
+def board_dataset(webcam=False):
+    """The test data matching the board's model input (raw, outline or skin). Inputs without an
+    original dataset (skin) use the webcam test sessions."""
+    import rps_data
+    kind = rps_data.board_input()
+    original = rps_data.original(kind)
+    return rps_data.paths(kind)["webcam"] if webcam or original is None else original
+
+
 def cmd_eval(board, args):
-    with np.load(WEBCAM_DATASET if args.webcam else DATASET) as data:
+    with np.load(board_dataset(args.webcam)) as data:
         images, labels = data["x_test"], data["y_test"]
     if not len(labels):
         raise SystemExit("the webcam dataset has no test session yet (see prep_webcam.py)")
@@ -178,7 +187,7 @@ def cmd_eval(board, args):
 
 
 def cmd_game(board, args):
-    with np.load(DATASET) as data:
+    with np.load(board_dataset()) as data:
         images, labels = data["x_test"], data["y_test"]
     print("Rock-paper-scissors vs the FPGA. Each round the FPGA picks its move from your")
     print("history BEFORE it sees your hand, then the CNN classifies your hand.")

@@ -116,5 +116,75 @@ class OfflineOpponentTest(unittest.TestCase):
         self.assertEqual(o.finish_round(None)["player"], ROCK)
 
 
+
+class RoundLogTest(unittest.TestCase):
+    """webcam_game.RoundLog: frames saved under the CNN's label, moved on correction."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from webcam_game import RoundLog
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.log = RoundLog(root=self.root)
+        self.gray = np.full((32, 32), 120, np.uint8)
+        self.crop = np.full((64, 64, 3), 120, np.uint8)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def play(self, cnn, game=1):
+        return self.log.add(game, self.gray, self.crop, {"player": cnn, "fpga": 0, "outcome": 0})
+
+    def files(self):
+        return sorted(str(p.relative_to(self.log.dir)).replace("\\", "/") for p in self.log.dir.rglob("*.*"))
+
+    def test_outline_round_saves_background_and_moves_it(self):
+        self.log.add(1, np.zeros((32, 32), np.uint8), self.crop, {"player": 3, "fpga": 0, "outcome": 0},
+                     bg_crop=self.crop)
+        self.assertEqual(self.files(), ["none/001.png", "none/001_bg.jpg", "none/001_crop.jpg"])
+        self.log.correct(0)
+        self.assertEqual(self.files(), ["rock/001.png", "rock/001_bg.jpg", "rock/001_crop.jpg"])
+
+    def test_saved_under_cnn_label_then_moved(self):
+        self.play(1)
+        self.assertEqual(self.files(), ["paper/001.png", "paper/001_crop.jpg"])
+        self.log.correct(2)
+        self.assertEqual(self.files(), ["scissors/001.png", "scissors/001_crop.jpg"])
+        self.log.correct(0)            # a second correction moves it again
+        self.assertEqual(self.files(), ["rock/001.png", "rock/001_crop.jpg"])
+
+    def test_confirming_keeps_files_and_is_not_a_misread(self):
+        self.play(0)
+        self.log.correct(0)
+        self.assertEqual(self.files(), ["rock/001.png", "rock/001_crop.jpg"])
+        self.assertTrue(self.log.summary()[0].startswith("CNN misread 0 of 1 rounds"))
+
+    def test_summary_counts_misreads_and_writes_log(self):
+        self.play(2); self.log.correct(1)          # paper read as scissors
+        self.play(0)                               # uncorrected: counts as correct
+        self.play(2, game=2); self.log.correct(1)  # paper read as scissors again
+        lines = self.log.summary()
+        self.assertTrue(lines[0].startswith("CNN misread 2 of 3 rounds"))
+        self.assertIn("  paper read as scissors: 2", lines)
+        rows = (self.log.dir / "log.csv").read_text().splitlines()
+        self.assertEqual(rows[1], "1,1,scissors,paper,1,rock,no hand,1")
+        self.assertEqual(len(rows), 4)
+        # the dataset builder reads the session like a recorded one
+        from prep_webcam import load_session
+        images, labels = load_session(self.log.dir)
+        self.assertEqual(sorted(labels), [0, 1, 1])
+
+    def test_blank_frames_and_no_save(self):
+        # an all-black outline (empty box) is still saved; a black camera frame is not
+        self.log.add(1, np.zeros((32, 32), np.uint8), np.zeros_like(self.crop), {"player": 3, "fpga": 0, "outcome": 3})
+        self.assertIsNone(self.log.dir)
+        self.log.correct(1)                        # nothing on disk to move
+        from webcam_game import RoundLog
+        off = RoundLog(root=self.root, save=False)
+        off.add(1, self.gray, self.crop, {"player": 0, "fpga": 0, "outcome": 0})
+        self.assertEqual(list(self.root.iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()

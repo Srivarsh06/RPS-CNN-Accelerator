@@ -6,45 +6,47 @@
     "scissors",
     "none"
   ],
+  "input": "skin",
   "quantization": {
     "calibration_split": "train",
-    "calibration_images": 1756,
+    "calibration_images": 1600,
     "input_peak_gray": 255,
     "train_relu_peaks_fp32": [
-      1.7674813270568848,
-      3.433634042739868
+      1.2055433988571167,
+      3.447525978088379
     ],
     "layers": {
       "conv1": {
         "input_scale": 0.007874015748031496,
-        "weight_scale": 0.009744750233147088,
-        "accumulator_scale": 7.673031679643376e-05,
-        "output_scale": 0.013917175803597517,
-        "ideal_ratio": 0.005513353993602594,
-        "implemented_ratio": 0.005513370037078857,
-        "multiplier": 92499,
-        "shift": 24
+        "weight_scale": 0.010601455771078275,
+        "accumulator_scale": 8.347602969352972e-05,
+        "output_scale": 0.009492467707536352,
+        "ideal_ratio": 0.008793922957173256,
+        "implemented_ratio": 0.008793950080871582,
+        "multiplier": 73769,
+        "shift": 23
       },
       "conv2": {
-        "input_scale": 0.013917175803597517,
-        "weight_scale": 0.012336682146928441,
-        "accumulator_scale": 0.00017169177427190597,
-        "output_scale": 0.027036488525510775,
-        "ideal_ratio": 0.0063503725385751575,
-        "implemented_ratio": 0.006350398063659668,
-        "multiplier": 106542,
-        "shift": 24
+        "input_scale": 0.009492467707536352,
+        "weight_scale": 0.00925616767462783,
+        "accumulator_scale": 8.786387274694653e-05,
+        "output_scale": 0.02714587384321558,
+        "ideal_ratio": 0.0032367303132113338,
+        "implemented_ratio": 0.003236740827560425,
+        "multiplier": 108607,
+        "shift": 25
       },
       "fc": {
-        "input_scale": 0.027036488525510775,
-        "weight_scale": 0.008385642307011162,
-        "accumulator_scale": 0.00022671832201254499
+        "input_scale": 0.02714587384321558,
+        "weight_scale": 0.007422354277663344,
+        "accumulator_scale": 0.00020148629284110064
       }
     },
     "calibration_sources": [
-      "original",
       "webcam"
-    ]
+    ],
+    "input": "skin",
+    "main_test": "webcam"
   },
   "arithmetic": {
     "zero_point": 0,
@@ -96,7 +98,7 @@
       ]
     ],
     "tensor_layout": "NCHW, contiguous last axis, zero-based indices",
-    "logit_scale": 0.00022671832201254499
+    "logit_scale": 0.00020148629284110064
   },
   "images": [
     {
@@ -109,7 +111,7 @@
     },
     {
       "id": 1,
-      "test_index": 54,
+      "test_index": 120,
       "role": "demo",
       "label": 1,
       "fp32_prediction": 1,
@@ -117,7 +119,7 @@
     },
     {
       "id": 2,
-      "test_index": 102,
+      "test_index": 240,
       "role": "demo",
       "label": 2,
       "fp32_prediction": 2,
@@ -125,7 +127,7 @@
     },
     {
       "id": 3,
-      "test_index": 162,
+      "test_index": 320,
       "role": "demo",
       "label": 3,
       "fp32_prediction": 3,
@@ -133,35 +135,35 @@
     },
     {
       "id": 4,
-      "test_index": 30,
+      "test_index": 100,
       "role": "int8_misclassified",
       "label": 0,
-      "fp32_prediction": 3,
-      "int8_prediction": 3
+      "fp32_prediction": 0,
+      "int8_prediction": 2
     },
     {
       "id": 5,
-      "test_index": 84,
+      "test_index": 182,
       "role": "int8_misclassified",
       "label": 1,
-      "fp32_prediction": 2,
+      "fp32_prediction": 1,
       "int8_prediction": 2
     },
     {
       "id": 6,
-      "test_index": 156,
+      "test_index": 857,
       "role": "int8_misclassified",
       "label": 2,
-      "fp32_prediction": 1,
+      "fp32_prediction": 2,
       "int8_prediction": 1
     },
     {
       "id": 7,
-      "test_index": 1,
-      "role": "demo_extra",
-      "label": 0,
-      "fp32_prediction": 0,
-      "int8_prediction": 0
+      "test_index": 147,
+      "role": "fp32_int8_disagreement",
+      "label": 1,
+      "fp32_prediction": 2,
+      "int8_prediction": 1
     }
   ],
   "files": {

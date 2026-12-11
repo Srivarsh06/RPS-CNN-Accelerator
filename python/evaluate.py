@@ -11,7 +11,7 @@ from train import MODEL_DIR, RPSNet, CLASSES
 def main():
     x_train, y_train, tests = rps_data.load()
     print(f"train {len(y_train):4d} images, per class {dict(zip(CLASSES, np.bincount(y_train, minlength=4).tolist()))}"
-          f" ({'with' if rps_data.use_webcam() else 'without'} webcam data)")
+          f" ({'with' if rps_data.use_webcam() else 'without'} webcam data, {rps_data.trained_input()} input)")
     train_hashes = {x.tobytes() for x in x_train}
     for name, (x, y) in tests.items():
         print(f"test '{name}' {len(y):4d} images, per class {dict(zip(CLASSES, np.bincount(y, minlength=4).tolist()))}")

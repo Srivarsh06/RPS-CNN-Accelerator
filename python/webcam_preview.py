@@ -1,27 +1,35 @@
 """Live webcam preview of what the RPS CNN sees and predicts (no board needed).
 
 Grabs frames from the laptop webcam, crops the square guide box, applies exactly the
-preprocessing the board path uses (fpga_client.to_gray32: grayscale, BOX resize to 32x32),
-and runs the bit-exact INT8 reference model (fpga_client.reference, the same arithmetic as
-the accelerator). Use it to see how the current model copes with webcam frames before
-playing against the FPGA.
+preprocessing the board path uses, and runs the bit-exact INT8 reference model
+(fpga_client.reference, the same arithmetic as the accelerator). Use it to see how the current
+model copes with webcam frames before playing against the FPGA.
 
-    python webcam_preview.py [--camera 0] [--box 0.7]
+The CNN input is the 32x32 grayscale box (raw), its skin-color mask (skin.py, hand = white, no
+setup), or its outline: the difference from a captured empty background, hand = white
+(outline.py). --input picks it; by default the preview uses what the exported model was trained
+on (mem/milestone_2a/manifest.json) and collect mode records skin sessions. For outlines, first
+take your hand out of the box and press b: the camera's exposure is locked and that view becomes
+the background. Press b again after moving the camera or if the lighting changes.
+
+    python webcam_preview.py [--camera 0] [--box 0.7] [--input skin|outline|raw]
     python webcam_preview.py --collect rohan        also record labeled training frames
 
 Keys:  q / Esc quit      + / - resize the box     i j k l move the box
        m mirror view     space save a snapshot (webcam_snaps/)
+       b                 capture the background (outline input; hand out of the box)
 Collect mode adds:
        r p s n           after a short countdown, record a burst of rock / paper /
                          scissors / none frames (move your hand around inside the box;
                          for none, keep the box empty)
        x                 stop the burst early      u delete the last burst
 
-Each --collect run is one session: data/webcam/<name>_<date>_<time>/<class>/. Train/test
-splits are made by session, so record several short sessions (different places, lighting,
-people) rather than one long one. Every frame is stored as the 32x32 grayscale PNG the CNN
-sees, plus a 128x128 color JPEG of the crop for reviewing (not committed to git).
-Delete any bad frame's PNG to drop it.
+Each --collect run is one session: data/skin/<name>_<date>_<time>/<class>/ (data/outline/ or
+data/webcam/ with --input outline or raw). Train/test splits are made by session, so record
+several short sessions (different places, lighting, people) rather than one long one. Every frame
+is stored as the 32x32 PNG the CNN sees, plus a 128x128 color JPEG of the crop (which
+prep_webcam.py --convert can turn into any other input) and, for outlines, the background crop it
+was compared with (the JPEGs are not committed to git). Delete any bad frame's PNG to drop it.
 
 Needs opencv-python (pip install opencv-python) plus numpy and Pillow.
 """
@@ -36,7 +44,10 @@ import cv2
 import numpy as np
 from PIL import Image
 
+import rps_data
 from fpga_client import CLASSES, reference, to_gray32
+from outline import Background, lock_exposure, restore_exposure
+from skin import skin32
 
 HERE = Path(__file__).resolve().parent
 SNAPS = HERE / "webcam_snaps"
@@ -88,10 +99,21 @@ def preprocess(frame, rect):
     return crop, gray
 
 
+def cnn_input(kind, crop, gray, rect, bg):
+    """The 32x32 image the board gets for this input kind, or None for an outline model whose
+    background has not been captured yet. gray is preprocess()'s grayscale box."""
+    if kind == "skin":
+        return skin32(crop)
+    if kind == "outline":
+        return bg.outline(crop, rect) if bg.ready else None
+    return gray
+
+
 class Collector:
     """Records labeled bursts of frames into one session folder."""
 
     def __init__(self, name, frames, interval, delay, root=WEBCAM_DATA):
+        # root: data/webcam, data/outline or data/skin, by input kind
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name) or "session"
         self.root = root
         self.dir = root / f"{safe}_{time.strftime('%Y%m%d_%H%M%S')}"
@@ -133,12 +155,14 @@ class Collector:
             for p in paths:
                 p.unlink(missing_ok=True)
                 p.with_name(p.stem + "_crop.jpg").unlink(missing_ok=True)
+                p.with_name(p.stem + "_bg.jpg").unlink(missing_ok=True)
             self.totals = self.count_all()
             return label, len(paths)
         return None
 
-    def update(self, crop, gray, pred, now):
-        """Save a frame if a burst is recording and the interval has passed."""
+    def update(self, crop, gray, pred, now, bg_crop=None):
+        """Save a frame if a burst is recording and the interval has passed. gray is the CNN
+        input (grayscale or outline); bg_crop the background it was compared with, if any."""
         if self.label is None or now < self.start_at or now - self.last_at < self.interval:
             return
         if is_blank(crop):          # camera sending nothing: never train on it
@@ -151,6 +175,9 @@ class Collector:
         cv2.imwrite(str(png), gray)
         cv2.imwrite(str(folder / f"{stem}_crop.jpg"), cv2.resize(crop, (128, 128), interpolation=cv2.INTER_AREA),
                     [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if bg_crop is not None:
+            cv2.imwrite(str(folder / f"{stem}_bg.jpg"), cv2.resize(bg_crop, (128, 128), interpolation=cv2.INTER_AREA),
+                        [cv2.IMWRITE_JPEG_QUALITY, 90])
         paths.append(png)
         self.agree += pred == label
         self.last_at = now
@@ -175,7 +202,7 @@ class Collector:
         return out
 
 
-def render(frame, rect, gray, logits, votes, mirror, fps, lines=()):
+def render(frame, rect, gray, logits, votes, mirror, fps, lines=(), kind="raw"):
     """Camera view with the guide box, plus a side panel: CNN input, logits, recent votes."""
     h, w = frame.shape[:2]
     x, y, side = rect
@@ -195,7 +222,8 @@ def render(frame, rect, gray, logits, votes, mirror, fps, lines=()):
     big = cv2.flip(big, 1) if mirror else big
     top = 22
     panel[top:top + big.shape[0], 22:22 + big.shape[1]] = big[:, :, None]
-    cv2.putText(panel, "CNN input (32x32)", (22, top - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1)
+    cv2.putText(panel, f"CNN input (32x32{'' if kind == 'raw' else ', ' + kind})", (22, top - 6),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1)
 
     yb = top + big.shape[0] + 30
     scale = max(1, max(abs(int(v)) for v in logits))
@@ -229,15 +257,27 @@ def main():
     parser.add_argument("--camera", type=int, default=0, help="camera index (default 0)")
     parser.add_argument("--box", type=float, default=0.5, help="box side as a fraction of the frame height "
                         "(default 0.5: the hand should fill most of the box, as in the training photos)")
-    parser.add_argument("--collect", metavar="NAME", help="record labeled frames into data/webcam/NAME_<date>_<time>/")
+    parser.add_argument("--collect", metavar="NAME", help="record labeled frames into data/skin/NAME_<date>_<time>/ "
+                        "(data/outline/ or data/webcam/ with --input outline or raw)")
+    parser.add_argument("--input", choices=rps_data.INPUTS, help="CNN input: skin, outline or raw grayscale "
+                        "(default: what the exported model uses; skin when collecting)")
     parser.add_argument("--frames", type=int, default=40, help="frames per burst (default 40)")
     parser.add_argument("--interval", type=float, default=0.15, help="seconds between saved frames (default 0.15)")
     parser.add_argument("--delay", type=float, default=2.0, help="countdown before a burst starts (default 2 s)")
     args = parser.parse_args()
 
     ref = reference()
-    collector = Collector(args.collect, args.frames, args.interval, args.delay) if args.collect else None
+    model_input = rps_data.board_input()
+    kind = args.input or ("skin" if args.collect else model_input)
+    outline = kind == "outline"
+    root = rps_data.paths(kind)["webcam_dir"]
+    collector = Collector(args.collect, args.frames, args.interval, args.delay, root) if args.collect else None
     cap, frame = open_camera(args.camera)
+    bg = Background()
+    print(f"CNN input: {kind}" + ("" if kind == model_input else
+          f" (the exported model expects {model_input}: its predictions here are not meaningful)"))
+    if outline:
+        print("take your hand out of the box and press b to capture the background")
     print(f"camera {args.camera}: {frame.shape[1]}x{frame.shape[0]}. Keys: q quit, +/- box, ijkl move, m mirror, space snapshot")
     if collector:
         print(f"collecting into {collector.dir.relative_to(HERE)}: r p s n record a burst, x stop, u undo")
@@ -259,19 +299,37 @@ def main():
                 print("camera stopped returning frames"); break
             rect = box_rect(frame.shape, frac, center)
             crop, gray = preprocess(frame, rect)
+            gray = cnn_input(kind, crop, gray, rect, bg)
+            if gray is None:                       # outline input before b
+                gray = np.zeros((32, 32), np.uint8)
             logits = ref(gray)
             pred = int(np.argmax(logits))
             votes.append(pred)
             now = time.time(); fps = 0.9 * fps + 0.1 / max(now - last, 1e-6); last = now
             lines = []
             if collector:
-                collector.update(crop, gray, pred, now)
+                if not outline or bg.ready:
+                    collector.update(crop, gray, pred, now, bg.crop(rect) if outline else None)
                 lines = collector.lines(now)
+            if outline and not bg.ready:
+                lines = [("hand out of the box, then press b (background)", (80, 200, 255))] + list(lines)
             if is_blank(frame):
                 lines = [BLANK_WARNING] + list(lines)
-            cv2.imshow(window, render(frame, rect, gray, logits, votes, mirror, fps, lines))
+            cv2.imshow(window, render(frame, rect, gray, logits, votes, mirror, fps, lines, kind))
 
             key = cv2.waitKey(1) & 0xFF
+            if outline and key == ord("b"):
+                if collector and collector.label is not None:
+                    collector.stop()
+                print("capturing the background (keep your hand out of the box, ~4 s)...")
+                exposure = lock_exposure(cap, rect)
+                bg.capture(cap)
+                print("background captured" + (f", exposure locked at {exposure}" if exposure is not None
+                      else "; auto exposure kept (manual exposure on this camera is too dark or too slow)"))
+                continue
+            if collector and outline and not bg.ready and key in (ord("r"), ord("p"), ord("s"), ord("n")):
+                print("capture the background first: hand out of the box, press b")
+                continue
             if collector and key in (ord("r"), ord("p"), ord("s"), ord("n")):
                 collector.start("rpsn".index(chr(key)), now)
                 continue
@@ -299,6 +357,8 @@ def main():
             elif key == ord(" "):
                 print("saved", save_snapshot(crop, gray, pred), "logits", [int(v) for v in logits])
     finally:
+        if outline:
+            restore_exposure(cap)
         cap.release()
         cv2.destroyAllWindows()
         if collector:

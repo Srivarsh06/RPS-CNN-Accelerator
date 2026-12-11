@@ -14,7 +14,6 @@ from train import CLASSES, RPSNet
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DATASET = rps_data.ORIGINAL
 CHECKPOINT = ROOT / "python/model/rps_cnn.pt"
 
 
@@ -169,14 +168,22 @@ def score(net, pixels, truth, model):
 
 def quantize_all(net):
     """Calibrate on every training image (original + webcam) and evaluate each test set.
-    The detailed report is on the original test set; others get a score() summary."""
+    The detailed report is on the main test set (rps_data.main_test: the original one, or the
+    webcam test sessions for inputs without it); others get a score() summary."""
+    kind = rps_data.trained_input()
     x_train, _, tests = rps_data.load()
     model, metadata = calibrate(net, x_train)
-    metadata["calibration_sources"] = ["original", "webcam"] if rps_data.use_webcam() else ["original"]
-    pixels, truth = tests["original"]
+    metadata["calibration_sources"] = ((["original"] if rps_data.paths(kind)["original"] else []) +
+                                       (["webcam"] if rps_data.use_webcam() else []))
+    metadata["input"] = kind
+    main = rps_data.main_test(tests)
+    if main not in tests:
+        raise SystemExit("no test set: the webcam dataset needs a test session (prep_webcam.py)")
+    metadata["main_test"] = main
+    pixels, truth = tests[main]
     report, fp, trace = evaluate(net, pixels, truth, model, metadata)
     report["other_test_sets"] = {name: score(net, x, y, model) for name, (x, y) in tests.items()
-                                 if name != "original"}
+                                 if name != main}
     return model, metadata, report, fp, trace, pixels, truth
 
 

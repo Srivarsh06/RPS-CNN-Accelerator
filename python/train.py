@@ -1,7 +1,12 @@
-"""Train the small hardware-friendly CNN. Run:  python train.py [--no-webcam] [--epochs N]
-Input : data/rps32.npz (from prep_data.py), plus data/webcam32.npz (prep_webcam.py) if it exists
+"""Train the small hardware-friendly CNN. Run:  python train.py [--input skin|outline|raw] [--no-webcam] [--epochs N]
+Input : --input skin (default): data/skin32.npz (prep_webcam.py; webcam sessions only);
+        --input outline: data/rps32_outline.npz plus data/outline32.npz if it exists;
+        --input raw: data/rps32.npz (from prep_data.py) plus data/webcam32.npz if it exists
+        (rps_data.py; the input kind is saved in model/metrics.json for quantize and export)
 Output: model/rps_cnn.pt, model/metrics.json, model/confusion.png (if matplotlib present)
 Each test set (original, webcam) is scored separately; the webcam one holds whole sessions.
+Mask inputs (skin, outline) train with augment_mask (geometry plus simulated mask noise), raw
+input with augment (geometry plus brightness/contrast jitter).
 
 Architecture (chosen so every op maps to the RTL; no padding, no batchnorm, no bias-free tricks).
 C1/C2 are the channel widths (WIDTHS, default 8/16; --widths 4 8 trains the original net).
@@ -74,6 +79,37 @@ def augment(x):
     return ((out - .5) * c + .5 + b).clamp(0, 1)
 
 
+def augment_mask(x):
+    """x: (B,1,32,32) binary hand masks in [0,1]. Random horizontal flip, rotation +-15 deg,
+    scale 0.85-1.15, shift +-3 px (zeros enter at the edges: no hand there), then the mask's own
+    failure modes: speckle (up to 4% of pixels flipped), holes (a 3-9 px block cleared, p=0.3)
+    and a white-out band from one edge (3-11 px set to 1, p=0.1).
+    Picked by leave-one-session-out evaluation (docs/webcam.md)."""
+    B = x.shape[0]
+    flip = torch.rand(B) < 0.5
+    x = torch.where(flip[:, None, None, None], x.flip(3), x)
+    angle = (torch.rand(B) * 2 - 1) * (15 * np.pi / 180)
+    scale = 0.85 * (1.15 / 0.85) ** torch.rand(B)
+    theta = torch.zeros(B, 2, 3)
+    theta[:, 0, 0] = torch.cos(angle) / scale; theta[:, 0, 1] = -torch.sin(angle) / scale
+    theta[:, 1, 0] = torch.sin(angle) / scale; theta[:, 1, 1] = torch.cos(angle) / scale
+    theta[:, :, 2] = (torch.rand(B, 2) * 2 - 1) * (3 / 16)
+    grid = F.affine_grid(theta, x.shape, align_corners=False)
+    x = F.grid_sample(x, grid, padding_mode="zeros", align_corners=False)
+    speckle = torch.rand_like(x) < 0.04 * torch.rand(B, 1, 1, 1)
+    x = torch.where(speckle, 1 - x, x)
+    for i in torch.nonzero(torch.rand(B) < 0.3).flatten().tolist():
+        h, w = np.random.randint(3, 10, 2)
+        r, c = np.random.randint(0, 32 - h), np.random.randint(0, 32 - w)
+        x[i, :, r:r + h, c:c + w] = 0
+    for i in torch.nonzero(torch.rand(B) < 0.1).flatten().tolist():
+        k, edge = np.random.randint(3, 12), np.random.randint(4)
+        band = [(slice(None), slice(0, k)), (slice(None), slice(32 - k, 32)),
+                (slice(None), slice(None), slice(0, k)), (slice(None), slice(None), slice(32 - k, 32))][edge]
+        x[i][band] = 1
+    return x
+
+
 def to_tensor(images):
     return torch.tensor(images, dtype=torch.float32)[:, None] / 255
 
@@ -82,12 +118,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-webcam", action="store_true", help="train on the original dataset only")
     parser.add_argument("--epochs", type=int, default=300)
+    parser.add_argument("--input", choices=rps_data.INPUTS, default="skin",
+                        help="CNN input: skin (skin-color mask, default), outline (background subtracted) "
+                             "or raw grayscale")
     parser.add_argument("--widths", type=int, nargs=2, default=WIDTHS, metavar=("C1", "C2"),
                         help=f"conv1 and conv2 channels, multiples of 4 (default {WIDTHS[0]} {WIDTHS[1]})")
     args = parser.parse_args()
 
-    webcam = rps_data.use_webcam(False if args.no_webcam else None)
-    x_train, y_train, tests = rps_data.load(webcam)
+    webcam = rps_data.use_webcam(False if args.no_webcam else None, args.input)
+    x_train, y_train, tests = rps_data.load(webcam, args.input)
+    print(f"input: {args.input}")
     xtr, ytr = to_tensor(x_train), torch.tensor(y_train)
     tests = {name: (to_tensor(x), torch.tensor(y)) for name, (x, y) in tests.items()}
     print(f"train {len(ytr)} images, per class {np.bincount(y_train, minlength=4).tolist()}"
@@ -95,6 +135,7 @@ def main():
     for name, (_, y) in tests.items():
         print(f"test '{name}' {len(y)} images, per class {np.bincount(y.numpy(), minlength=4).tolist()}")
 
+    aug = augment_mask if args.input in rps_data.MASK_INPUTS else augment
     net = RPSNet(tuple(args.widths))
     print(f"widths {net.widths}, {sum(p.numel() for p in net.parameters())} params")
     opt = torch.optim.Adam(net.parameters(), 3e-3, weight_decay=1e-4)
@@ -105,7 +146,7 @@ def main():
         net.train(); perm = torch.randperm(len(xtr)); tl = 0
         for i in range(0, len(xtr), BS):
             idx = perm[i:i + BS]
-            loss = F.cross_entropy(net(augment(xtr[idx])), ytr[idx], label_smoothing=0.1)
+            loss = F.cross_entropy(net(aug(xtr[idx].clone())), ytr[idx], label_smoothing=0.1)
             opt.zero_grad(); loss.backward(); opt.step(); sched.step(); tl += loss.item() * len(idx)
         if ep % 10 == 9 or ep == EPOCHS - 1:
             net.eval()
@@ -132,10 +173,10 @@ def main():
 
     MODEL_DIR.mkdir(exist_ok=True)
     torch.save(net.state_dict(), MODEL_DIR / "rps_cnn.pt")
-    original = results["original"]
-    metrics = {"test_acc": original["test_acc"], "train_acc": tr_acc, "classes": CLASSES,
-               "confusion": original["confusion"], "n_test": original["n_test"],
-               "n_train": len(ytr), "epochs": EPOCHS, "widths": list(net.widths), "tests": results}
+    main = results[rps_data.main_test(results)] if results else {"test_acc": None, "confusion": None, "n_test": 0}
+    metrics = {"test_acc": main["test_acc"], "train_acc": tr_acc, "classes": CLASSES,
+               "confusion": main["confusion"], "n_test": main["n_test"], "main_test": rps_data.main_test(results),
+               "n_train": len(ytr), "epochs": EPOCHS, "widths": list(net.widths), "input": args.input, "tests": results}
     (MODEL_DIR / "metrics.json").write_text(json.dumps(metrics, indent=2))
     try:
         import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt

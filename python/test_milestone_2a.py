@@ -190,7 +190,9 @@ class ExportTests(unittest.TestCase):
         net = load_net()
         model, metadata, report, fp, reference, pixels, truth = quantize_all(net)
         trained = json.loads((Path(rps_data.HERE) / "model" / "metrics.json").read_text())
-        self.assertEqual(report["test_images"], 216)
+        # the main test set: the 216 original images, or the webcam test sessions (skin input)
+        has_original = rps_data.paths(rps_data.trained_input())["original"] is not None
+        self.assertEqual(report["test_images"], 216 if has_original else trained["n_test"])
         self.assertEqual(report["fp32_correct"], round(trained["test_acc"] * trained["n_test"]))
         self.assertGreaterEqual(report["int8_minus_fp32_percentage_points"], -2)
         self.assertEqual(cases, select_cases(truth, fp, reference["prediction"]))

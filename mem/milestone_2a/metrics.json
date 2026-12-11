@@ -5,105 +5,106 @@
     "scissors",
     "none"
   ],
-  "test_images": 216,
-  "fp32_correct": 210,
-  "int8_correct": 210,
-  "predictions_agree": 216,
-  "fp32_accuracy": 0.9722222222222222,
-  "int8_accuracy": 0.9722222222222222,
+  "test_images": 1000,
+  "fp32_correct": 841,
+  "int8_correct": 841,
+  "predictions_agree": 993,
+  "fp32_accuracy": 0.841,
+  "int8_accuracy": 0.841,
   "int8_minus_fp32_percentage_points": 0.0,
-  "prediction_agreement": 1.0,
+  "prediction_agreement": 0.993,
   "fp32_confusion": [
     [
+      254,
+      1,
+      25,
+      0
+    ],
+    [
+      26,
+      228,
       52,
-      1,
-      0,
-      1
+      14
     ],
     [
-      0,
-      47,
-      1,
-      0
-    ],
-    [
-      0,
-      3,
-      57,
+      12,
+      29,
+      159,
       0
     ],
     [
       0,
       0,
       0,
-      54
+      200
     ]
   ],
   "int8_confusion": [
     [
+      253,
+      1,
+      26,
+      0
+    ],
+    [
+      25,
+      229,
       52,
-      1,
-      0,
-      1
+      14
     ],
     [
-      0,
-      47,
-      1,
-      0
-    ],
-    [
-      0,
-      3,
-      57,
+      11,
+      30,
+      159,
       0
     ],
     [
       0,
       0,
       0,
-      54
+      200
     ]
   ],
   "quantization": {
     "calibration_split": "train",
-    "calibration_images": 1756,
+    "calibration_images": 1600,
     "input_peak_gray": 255,
     "train_relu_peaks_fp32": [
-      1.7674813270568848,
-      3.433634042739868
+      1.2055433988571167,
+      3.447525978088379
     ],
     "layers": {
       "conv1": {
         "input_scale": 0.007874015748031496,
-        "weight_scale": 0.009744750233147088,
-        "accumulator_scale": 7.673031679643376e-05,
-        "output_scale": 0.013917175803597517,
-        "ideal_ratio": 0.005513353993602594,
-        "implemented_ratio": 0.005513370037078857,
-        "multiplier": 92499,
-        "shift": 24
+        "weight_scale": 0.010601455771078275,
+        "accumulator_scale": 8.347602969352972e-05,
+        "output_scale": 0.009492467707536352,
+        "ideal_ratio": 0.008793922957173256,
+        "implemented_ratio": 0.008793950080871582,
+        "multiplier": 73769,
+        "shift": 23
       },
       "conv2": {
-        "input_scale": 0.013917175803597517,
-        "weight_scale": 0.012336682146928441,
-        "accumulator_scale": 0.00017169177427190597,
-        "output_scale": 0.027036488525510775,
-        "ideal_ratio": 0.0063503725385751575,
-        "implemented_ratio": 0.006350398063659668,
-        "multiplier": 106542,
-        "shift": 24
+        "input_scale": 0.009492467707536352,
+        "weight_scale": 0.00925616767462783,
+        "accumulator_scale": 8.786387274694653e-05,
+        "output_scale": 0.02714587384321558,
+        "ideal_ratio": 0.0032367303132113338,
+        "implemented_ratio": 0.003236740827560425,
+        "multiplier": 108607,
+        "shift": 25
       },
       "fc": {
-        "input_scale": 0.027036488525510775,
-        "weight_scale": 0.008385642307011162,
-        "accumulator_scale": 0.00022671832201254499
+        "input_scale": 0.02714587384321558,
+        "weight_scale": 0.007422354277663344,
+        "accumulator_scale": 0.00020148629284110064
       }
     },
     "calibration_sources": [
-      "original",
       "webcam"
-    ]
+    ],
+    "input": "skin",
+    "main_test": "webcam"
   },
   "test_ranges": {
     "input": [
@@ -111,212 +112,177 @@
       127
     ],
     "logits": [
-      -47133,
-      48775
+      -29586,
+      39606
     ],
     "conv1_rounded": [
-      -110,
-      122
+      -554,
+      127
     ],
     "conv1_q": [
-      -110,
-      122
-    ],
-    "conv1_relu": [
-      0,
-      122
-    ],
-    "conv1_pool": [
-      0,
-      122
-    ],
-    "conv2_rounded": [
-      -307,
-      149
-    ],
-    "conv2_q": [
       -127,
       127
     ],
-    "conv2_relu": [
+    "conv1_relu": [
       0,
       127
     ],
-    "conv2_pool": [
+    "conv1_pool": [
       0,
       127
+    ],
+    "conv2_rounded": [
+      -195,
+      109
+    ],
+    "conv2_q": [
+      -127,
+      109
+    ],
+    "conv2_relu": [
+      0,
+      109
+    ],
+    "conv2_pool": [
+      0,
+      109
     ]
   },
   "saturation": {
     "input": {
       "low": 0,
       "high": 0,
-      "count": 221184,
+      "count": 1024000,
       "rate": 0.0
     },
     "conv1": {
-      "low": 0,
+      "low": 455297,
       "high": 0,
-      "count": 1555200,
-      "rate": 0.0
+      "count": 7200000,
+      "rate": 0.06323569444444445
     },
     "conv2": {
-      "low": 2185,
-      "high": 2,
-      "count": 584064,
-      "rate": 0.0037444526627218935
+      "low": 4460,
+      "high": 0,
+      "count": 2704000,
+      "rate": 0.0016494082840236687
     }
   },
   "accumulators": {
     "conv1": {
       "worst_abs_mac_prefix_by_output": [
-        18304,
-        47872,
-        0,
-        45696,
-        22016,
-        35840,
-        50688,
-        56448
+        75520,
+        38272,
+        35456,
+        31104,
+        17920,
+        33408,
+        32768,
+        36480
       ],
       "worst_abs_after_bias_by_output": [
-        22769,
-        48404,
-        0,
-        46357,
-        27319,
-        49025,
-        51464,
-        57243
+        78653,
+        41470,
+        39593,
+        31126,
+        27514,
+        43031,
+        36786,
+        40916
       ],
       "observed_mac": [
-        -19074,
-        23861
+        -66167,
+        22860
       ],
       "observed_after_bias": [
-        -19869,
-        22072
+        -63034,
+        14455
       ]
     },
     "conv2": {
       "worst_abs_mac_prefix_by_output": [
-        220672,
-        195968,
-        150784,
-        195712,
-        175616,
-        162560,
-        151552,
-        221056,
-        168960,
-        213760,
-        231168,
-        205184,
-        237312,
-        187392,
-        157440,
-        228480
+        263040,
+        251520,
+        250368,
+        173184,
+        226432,
+        245248,
+        202112,
+        285824,
+        183424,
+        242176,
+        217216,
+        256000,
+        233472,
+        212608,
+        281344,
+        203264
       ],
       "worst_abs_after_bias_by_output": [
-        220988,
-        197569,
-        153670,
-        195801,
-        176413,
-        165880,
-        152093,
-        221652,
-        169413,
-        214418,
-        231885,
-        205350,
-        237962,
-        188355,
-        157486,
-        230255
+        266488,
+        251792,
+        251820,
+        176442,
+        227550,
+        245487,
+        206282,
+        287715,
+        184855,
+        243000,
+        218654,
+        258699,
+        233975,
+        216581,
+        281492,
+        203287
       ],
       "observed_mac": [
-        -46626,
-        23005
+        -60215,
+        37119
       ],
       "observed_after_bias": [
-        -48401,
-        23458
+        -60363,
+        33671
       ]
     },
     "fc": {
       "worst_abs_mac_prefix_by_output": [
-        2324224,
-        2009472,
-        2009984,
-        1436672
+        1838080,
+        1698048,
+        1790464,
+        1512064
       ],
       "worst_abs_after_bias_by_output": [
-        2324410,
-        2011098,
-        2011531,
-        1443048
+        1839296,
+        1698681,
+        1791175,
+        1517093
       ],
       "observed_mac": [
-        -46947,
-        50401
+        -31415,
+        40239
       ],
       "observed_after_bias": [
-        -47133,
-        48775
+        -29586,
+        39606
       ]
     }
   },
   "requantization_comparison": {
     "conv1": {
-      "elements": 1555200,
-      "rounded_differences": 86,
-      "maximum_absolute_rounded_delta": 1,
-      "int8_differences": 86,
-      "post_relu_differences": 30
+      "elements": 7200000,
+      "rounded_differences": 0,
+      "maximum_absolute_rounded_delta": 0,
+      "int8_differences": 0,
+      "post_relu_differences": 0
     },
     "conv2": {
-      "elements": 584064,
-      "rounded_differences": 18,
+      "elements": 2704000,
+      "rounded_differences": 60,
       "maximum_absolute_rounded_delta": 1,
-      "int8_differences": 18,
-      "post_relu_differences": 0
+      "int8_differences": 60,
+      "post_relu_differences": 1
     }
   },
-  "other_test_sets": {
-    "webcam": {
-      "test_images": 440,
-      "fp32_correct": 403,
-      "int8_correct": 404,
-      "fp32_accuracy": 0.9159090909090909,
-      "int8_accuracy": 0.9181818181818182,
-      "predictions_agree": 437,
-      "int8_confusion": [
-        [
-          114,
-          4,
-          2,
-          0
-        ],
-        [
-          0,
-          98,
-          22,
-          0
-        ],
-        [
-          1,
-          7,
-          72,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          120
-        ]
-      ]
-    }
-  }
+  "other_test_sets": {}
 }

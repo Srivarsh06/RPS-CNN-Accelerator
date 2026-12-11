@@ -31,6 +31,9 @@ __pycache__/
 # webcam snapshots and full-color crops (photos of people); the 32x32 training PNGs are kept
 python/webcam_snaps/
 python/data/webcam/**/*_crop.jpg
+python/data/outline/**/*_crop.jpg
+python/data/skin/**/*_crop.jpg
+python/data/**/*_bg.jpg
 
 # MicroBlaze hardware export and Vitis workspace
 /vivado/*.xsa
