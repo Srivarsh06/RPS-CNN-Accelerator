@@ -3,11 +3,15 @@
     python webcam_game.py              against the board (MicroBlaze app running, see docs/microblaze.md)
     python webcam_game.py --offline    no board: the same strategy in Python (rps_game.py) and the
                                        bit-exact INT8 reference model stand in for the FPGA
+    python webcam_game.py --read-hand  the FPGA reads your hand, then plays the move that beats it
+                                       (h toggles it during play; the console says which mode)
 
 Press space: "rock... paper... scissors... shoot!". When the countdown starts, the laptop sends
 'G' and the FPGA commits to its move from your history, before your hand exists. At "shoot" the
 box crop goes to the CNN, which classifies your hand, and the round is scored (the HDMI screen
-shows it too). Keys: space play a round, n new game, m mirror view, + / - and i j k l move the
+shows it too). In read-hand mode the board classifies the hand first and then picks the move
+that beats it; its reply arrives just as fast as in the fair mode, so it looks the same on
+screen. Keys: space play a round, n new game, h read-hand mode on/off, m mirror view, + / - and i j k l move the
 box, q / Esc quit.
 
 The image sent is what the exported model was trained on (manifest.json "input"): the gray box,
@@ -42,7 +46,7 @@ from webcam_preview import (COLORS, PANEL_W, WEBCAM_DATA, ZOOM, box_rect, cnn_in
 
 COUNTDOWN = ["rock", "paper", "scissors", "shoot!"]
 BEAT = 0.55          # seconds per countdown word
-CAPTURE_DELAY = 0.2  # after "shoot!", so the hand has landed
+CAPTURE_DELAY = 0.12  # after "shoot!", so the hand has landed (--capture-delay)
 OUTCOME_COLORS = {0: (200, 200, 200), 1: (90, 220, 90), 2: (60, 60, 255), 3: (255, 200, 80)}
 CORRECT_KEYS = {ord("r"): 0, ord("p"): 1, ord("s"): 2, ord("e"): 3}
 
@@ -183,6 +187,11 @@ def main():
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--box", type=float, default=0.5, help="box side as a fraction of the frame height")
     parser.add_argument("--no-save", action="store_true", help="don't save round frames")
+    parser.add_argument("--capture-delay", type=float, default=CAPTURE_DELAY,
+                        help=f"seconds after 'shoot!' before the frame is taken (default {CAPTURE_DELAY}); "
+                             "raise it if moving hands get misread")
+    parser.add_argument("--read-hand", action="store_true",
+                        help="the FPGA reads your hand before picking its move (h toggles)")
     args = parser.parse_args()
     kind = rps_data.board_input()
     outline = kind == "outline"
@@ -197,6 +206,9 @@ def main():
     else:
         opponent, name = Board(args.port, timeout=5), "FPGA"
         print("board:", " ".join(opponent.ping()))
+    read_hand = args.read_hand
+    opponent.set_mode(read_hand)
+    print(f"mode: {'read hand' if read_hand else 'predict'} (h toggles)")
     opponent.new_game()
 
     cap, frame = open_camera(args.camera)
@@ -222,7 +234,7 @@ def main():
                 step = int((now - started) / BEAT)
                 word = COUNTDOWN[min(step, 3)]
                 banner = (word.upper() if step >= 3 else word, (255, 255, 255))
-                if now - started >= 3 * BEAT + CAPTURE_DELAY:
+                if now - started >= 3 * BEAT + args.capture_delay:
                     crop, gray = preprocess(frame, rect)
                     gray = cnn_input(kind, crop, gray, rect, bg)
                     r = opponent.finish_round(gray)
@@ -260,7 +272,7 @@ def main():
             elif key == ord(" ") and outline and not bg.ready:
                 print("capture the background first: hand out of the box, press b")
             elif key == ord(" "):
-                opponent.begin_round()
+                opponent.begin_round(packed=kind == "skin")   # the skin mask is black/white: 128 bytes
                 state, started = "countdown", time.time()
             elif key in CORRECT_KEYS and last["result"] is not None:
                 actual = CORRECT_KEYS[key]
@@ -275,6 +287,10 @@ def main():
                 history, banner, rounds = [], None, 0
                 game += 1
                 print("new game")
+            elif key == ord("h"):
+                read_hand = not read_hand
+                opponent.set_mode(read_hand)
+                print(f"mode: {'read hand' if read_hand else 'predict'}")
             elif key == ord("m"):
                 mirror = not mirror
             elif key in (ord("+"), ord("=")):

@@ -8,7 +8,7 @@ import unittest
 
 import numpy as np
 
-from rps_game import OfflineOpponent, Strategy, argmax3, beats
+from rps_game import OfflineOpponent, Strategy, argmax3, beats, pack_mask, unpack_mask
 
 ROCK, PAPER, SCISSORS, NONE = range(4)
 
@@ -115,6 +115,69 @@ class OfflineOpponentTest(unittest.TestCase):
         o.begin_round()
         self.assertEqual(o.finish_round(None)["player"], ROCK)
 
+    def test_read_hand_beats_every_move(self):
+        """main.c 'M' 1: the CNN's reading decides the FPGA's move, whatever it predicted."""
+        for hand in (ROCK, PAPER, SCISSORS):
+            logits = [0, 0, 0, 0]
+            logits[hand] = 5
+            o = OfflineOpponent(lambda gray: logits, RigidRandom(hand))  # predicts the hand too
+            o.set_mode(True)
+            for predicted in (ROCK, PAPER, SCISSORS):
+                o.strategy.rng = RigidRandom(predicted)
+                o.begin_round()
+                r = o.finish_round(None)
+                self.assertEqual((r["fpga"], r["outcome"], r["predicted"]), (beats(hand), 2, hand))
+            self.assertEqual((r["player_score"], r["fpga_score"]), (0, 3))
+
+    def test_read_hand_no_hand_keeps_the_prediction(self):
+        o = OfflineOpponent(lambda gray: [0, 0, 0, 5], RigidRandom(PAPER))
+        o.set_mode(True)
+        o.begin_round()
+        r = o.finish_round(None)
+        self.assertEqual((r["player"], r["fpga"], r["outcome"], r["predicted"]), (NONE, SCISSORS, 0, PAPER))
+        self.assertEqual(o.strategy.rounds, 0)
+
+    def test_read_hand_still_learns_and_mode_switches_back(self):
+        o = OfflineOpponent(lambda gray: [5, 0, 0, 0], RigidRandom(SCISSORS))
+        o.set_mode(True)
+        for _ in range(3):
+            o.begin_round()
+            o.finish_round(None)
+        self.assertEqual(o.strategy.count0, [3, 0, 0])   # the Markov model kept learning
+        o.set_mode(False)
+        o.begin_round()
+        r = o.finish_round(None)
+        self.assertEqual((r["predicted"], r["fpga"]), (ROCK, PAPER))   # prediction from history
+
+
+
+class PackedRoundTest(unittest.TestCase):
+    """main.c 'Q': the skin mask as 128 bytes, 8 pixels per byte, first pixel in bit 7."""
+
+    def test_bit_order(self):
+        gray = np.zeros((32, 32), np.uint8)
+        gray[0, 0] = gray[0, 9] = gray[31, 31] = 255
+        data = pack_mask(gray)
+        self.assertEqual(len(data), 128)
+        self.assertEqual((data[0], data[1], data[127]), (0x80, 0x40, 0x01))
+
+    def test_round_trip(self):
+        gray = np.random.default_rng(0).choice(np.array([0, 255], np.uint8), (32, 32))
+        np.testing.assert_array_equal(unpack_mask(pack_mask(gray)), gray)
+
+    def test_rejects_gray_images(self):
+        gray = np.full((32, 32), 255, np.uint8)
+        gray[3, 3] = 128
+        with self.assertRaises(ValueError):
+            pack_mask(gray)
+
+    def test_offline_packed_round_sees_the_same_image(self):
+        gray = np.random.default_rng(1).choice(np.array([0, 255], np.uint8), (32, 32))
+        seen = []
+        o = OfflineOpponent(lambda g: seen.append(g.copy()) or [0, 5, 0, 0], RigidRandom(ROCK))
+        o.begin_round(packed=True)
+        self.assertEqual(o.finish_round(gray)["player"], PAPER)
+        np.testing.assert_array_equal(seen[0], gray)
 
 
 class RoundLogTest(unittest.TestCase):

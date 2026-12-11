@@ -66,7 +66,9 @@ Window writes while the CNN is busy get SLVERR.
 | `S` + id byte (0-7) | `R id pred l0 l1 l2 l3 cycles` |
 | `B` + id byte (0-7, 8 = last upload) | `B id sw_pred hw_pred match sw_cycles hw_cycles cnn_cycles` |
 | `N` | `OK NEW` (new game) |
+| `M` + mode byte (0 predict, 1 read hand) | `OK MODE m` (kept across new games, 0 after reset) |
 | `G` + 1024 gray bytes | `G player fpga outcome player_score fpga_score predicted` |
+| `Q` + 128 bytes (black/white image, 8 pixels per byte, first pixel in bit 7) | same as `G` |
 | `X` | `OK EXIT` |
 
 ## The game
@@ -77,6 +79,22 @@ order, then overall frequency, then random. It plays the move that beats that pr
 counts are halved whenever one reaches 16, so the model keeps up with a player who changes
 strategy. The CNN then classifies the hand ("none" counts as no hand: no score, not learned).
 The HDMI title shows the outcome, and two lines below show each side's move and score.
+
+**Read-hand mode** (`M` 1; `webcam_game.py --read-hand` or the `h` key, `fpga_client.py game
+--read-hand`): the board still computes the prediction, but once the CNN has classified the hand
+it plays the move that beats it instead, so it wins every round the CNN reads correctly. The
+Markov model keeps learning, and with no hand it keeps the predicted move. The reply comes just
+as fast as in the fair mode: the only work after the image arrives is the same 0.65 ms
+inference.
+
+**Round latency.** After "shoot!", `webcam_game.py` waits `--capture-delay` (default 0.12 s,
+was 0.2 s) for the hand to land, takes the newest camera frame (buffer of one), and uploads it.
+The skin-mask input is only 0 or 255, so it goes as a `Q` round: 128 bytes, about 11 ms at
+115200 baud instead of 89 ms for `G`, and the board unpacks it to the same 1024 pixels. The
+FPGA's move appears roughly 0.15 s after "shoot!" (it was about 0.3 s). Raise `--capture-delay`
+if moving hands get misread.
+`predicted` in the `G` reply is then the hand it read, so the laptop's "it expected" line stays
+consistent with the move it played.
 
 ## Results
 Measured on the Urbana board on December 4, 2026 (`mb_cnn_top`, all clocks 100 MHz):

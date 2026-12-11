@@ -15,10 +15,20 @@
  *                          hw_cycles: start to DONE as software sees it (incl. AXI)
  *                          cnn_cycles: the accelerator's own cycle counter
  *   'N'                 new game: clear scores and the move history -> "OK NEW"
- *   'G' + 1024 bytes    play a round: the FPGA commits to its move from the history
- *                       BEFORE reading the image, then classifies the player's hand
+ *   'M' + mode byte     game mode (kept across new games, 0 after reset) -> "OK MODE m"
+ *                          0 predict: the FPGA commits to its move from the player's
+ *                            history BEFORE reading the image (a fair game)
+ *                          1 read hand: the FPGA classifies the hand first and plays the
+ *                            move that beats it; the reply comes at the same time as in
+ *                            mode 0, so the player can't tell the difference
+ *   'G' + 1024 bytes    play a round, then classify the player's hand
+ *   'Q' + 128 bytes     the same round with a black/white image packed 8 pixels per byte
+ *                       (row-major, first pixel in bit 7; 1 = 255, 0 = 0): the skin-mask
+ *                       input in 1/8 of the UART time (11 ms instead of 89 ms). Same reply.
  *                       -> "G player fpga outcome player_score fpga_score predicted"
  *                          outcome: 0 no hand, 1 player wins, 2 FPGA wins, 3 tie
+ *                          predicted: the move the FPGA countered (in mode 1, the hand
+ *                          it read)
  *   'X'                 leave game mode          -> "OK EXIT"
  * Errors reply "E <reason>".
  */
@@ -74,6 +84,15 @@ static uint8_t uart_get(void)
 static void uart_get_image(void)
 {
     for (int i = 0; i < 1024; i++) gray_buf[i] = uart_get();
+}
+
+/* 128 bytes, 8 black/white pixels each, first pixel in bit 7 (numpy.packbits) */
+static void uart_get_packed_image(void)
+{
+    for (int i = 0; i < 128; i++) {
+        uint8_t b = uart_get();
+        for (int k = 0; k < 8; k++) gray_buf[8 * i + k] = (b & (0x80u >> k)) ? 255u : 0u;
+    }
 }
 
 /* ---------------- accelerator ---------------- */
@@ -139,6 +158,7 @@ static uint8_t  count0[3];
 static int      player_score = 0, fpga_score = 0;
 static uint32_t lfsr = 0xACE1u;
 static uint32_t game_word = 0;
+static int      read_hand = 0;        /* 'M' mode: 0 predict, 1 read the hand first */
 
 static int rand3(void)
 {
@@ -219,19 +239,23 @@ static void new_game(void)
     show_game(0, 0, 0, 0);
 }
 
-static void play_round(void)
+static void play_round(int packed)
 {
-    /* Commit to a move before the image arrives */
+    /* Commit to a move before the image arrives (mode 1 replaces it after the CNN) */
     int predicted = predict_player();
     int fpga = BEATS(predicted);
 
-    uart_get_image();
+    if (packed) uart_get_packed_image(); else uart_get_image();
     quantize_upload();
     write_upload();
     hw_result_t r;
     hw_run(UPLOAD_ID, &r);
 
     int player = r.prediction, outcome;
+    if (read_hand && player != 3) {   /* no hand: keep the predicted move */
+        predicted = player;
+        fpga = BEATS(player);
+    }
     if (player == 3)                outcome = 0;
     else if (player == fpga)        outcome = 3;
     else if (fpga == BEATS(player)) { outcome = 2; fpga_score++; }
@@ -306,7 +330,16 @@ int main(void)
             xil_printf("OK NEW\r\n");
             break;
         case 'G':
-            play_round();
+            play_round(0);
+            break;
+        case 'Q':
+            play_round(1);
+            break;
+        case 'M':
+            id = uart_get();
+            if (id > 1) { xil_printf("E bad mode\r\n"); break; }
+            read_hand = id;
+            xil_printf("OK MODE %d\r\n", read_hand);
             break;
         case 'X':
             show_game(0, 0, 0, 0);

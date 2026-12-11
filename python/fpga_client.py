@@ -95,18 +95,27 @@ class Board:
     def new_game(self):
         self.command(b"N", "OK")
 
+    def set_mode(self, read_hand):
+        """'M' 0: the FPGA predicts before the image (fair). 'M' 1: it classifies the hand
+        first and plays the move that beats it; the reply takes as long as in mode 0."""
+        self.command(b"M" + bytes([int(bool(read_hand))]), "OK")
+
     def play(self, gray):
         self.begin_round()
         return self.finish_round(gray)
 
-    def begin_round(self):
+    def begin_round(self, packed=False):
         """Send 'G' alone: the FPGA commits to its move now, before any image exists, then
-        waits for the 1024 image bytes (main.c play_round)."""
-        self.ser.write(b"G")
+        waits for the 1024 image bytes (main.c play_round). packed sends 'Q' instead: the image
+        must be black/white (the skin mask) and goes as 128 bytes, 11 ms instead of 89 ms."""
+        self.packed = packed
+        self.ser.write(b"Q" if packed else b"G")
         self.ser.flush()
 
     def finish_round(self, gray):
-        f = [int(v) for v in self.command(np.asarray(gray, dtype=np.uint8).tobytes(), "G ")]
+        from rps_game import pack_mask
+        data = pack_mask(gray) if self.packed else np.asarray(gray, dtype=np.uint8).tobytes()
+        f = [int(v) for v in self.command(data, "G ")]
         return dict(zip(["player", "fpga", "outcome", "player_score", "fpga_score", "predicted"], f))
 
     def exit_game(self):
@@ -189,10 +198,15 @@ def cmd_eval(board, args):
 def cmd_game(board, args):
     with np.load(board_dataset()) as data:
         images, labels = data["x_test"], data["y_test"]
-    print("Rock-paper-scissors vs the FPGA. Each round the FPGA picks its move from your")
-    print("history BEFORE it sees your hand, then the CNN classifies your hand.")
+    if args.read_hand:
+        print("Rock-paper-scissors vs the FPGA, read-hand mode: the CNN classifies your hand and")
+        print("the FPGA plays the move that beats it.")
+    else:
+        print("Rock-paper-scissors vs the FPGA. Each round the FPGA picks its move from your")
+        print("history BEFORE it sees your hand, then the CNN classifies your hand.")
     print("Enter r / p / s (a random test photo of that hand), n (no hand), a file path,")
     print("or q to quit.\n")
+    board.set_mode(args.read_hand)
     board.new_game()
     rounds = 0
     while True:
@@ -227,7 +241,9 @@ def main():
     p = sub.add_parser("baseline"); p.add_argument("ids", nargs="*", type=int)
     p = sub.add_parser("eval"); p.add_argument("--limit", type=int)
     p.add_argument("--webcam", action="store_true", help="the webcam test sessions instead of the original test set")
-    sub.add_parser("game")
+    p = sub.add_parser("game")
+    p.add_argument("--read-hand", action="store_true",
+                   help="the FPGA reads your hand before picking its move (wins unless the CNN misreads)")
     args = parser.parse_args()
 
     board = Board(args.port)

@@ -65,6 +65,7 @@ def open_camera(index):
         raise SystemExit(f"can't open camera {index}; try another --camera index")
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)      # newest frame, not one queued up to ~60 ms ago
     ok, frame = cap.read()
     if not ok:
         raise SystemExit(f"camera {index} opened but returned no frame")

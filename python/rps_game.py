@@ -6,6 +6,8 @@ Used by webcam_game.py --offline to play without the board. Moves: 0 rock, 1 pap
 
 import random
 
+import numpy as np
+
 
 def beats(move):
     """The move that wins against move (BEATS in main.c)."""
@@ -20,6 +22,20 @@ def argmax3(counts):
             best = m
     ties = sum(c == counts[best] for c in counts)
     return -1 if counts[best] == 0 or ties > 1 else best
+
+
+def pack_mask(gray):
+    """32x32 black/white image (0 or 255) -> the 128 bytes of main.c's 'Q' round: 8 pixels per
+    byte, row-major, first pixel in bit 7."""
+    gray = np.asarray(gray, dtype=np.uint8)
+    if gray.shape != (32, 32) or not np.isin(gray, (0, 255)).all():
+        raise ValueError("packed rounds need a 32x32 image of only 0 and 255 (the skin mask)")
+    return np.packbits(gray == 255).tobytes()
+
+
+def unpack_mask(data):
+    """The board's unpacking (uart_get_packed_image): 128 bytes -> 32x32 of 0 / 255."""
+    return np.unpackbits(np.frombuffer(data, np.uint8)).reshape(32, 32) * np.uint8(255)
 
 
 class Strategy:
@@ -91,20 +107,30 @@ class OfflineOpponent:
         self.classify = classify          # gray 32x32 -> logits
         self.strategy = Strategy(rng)
         self.pending = None
+        self.read_hand = False            # 'M' mode in main.c
+
+    def set_mode(self, read_hand):
+        """Mode 0 predicts before the image (fair); mode 1 reads the hand, then beats it."""
+        self.read_hand = bool(read_hand)
 
     def new_game(self):
         self.strategy.new_game()
 
-    def begin_round(self):
-        """Commit to a move before the image exists."""
+    def begin_round(self, packed=False):
+        """Commit to a move before the image exists (replaced after the CNN in read-hand mode).
+        packed: the image goes 8 pixels per byte, as the board's 'Q' round."""
         predicted = self.strategy.predict_player()
-        self.pending = (predicted, beats(predicted))
+        self.pending = (predicted, beats(predicted), packed)
 
     def finish_round(self, gray):
-        predicted, fpga = self.pending
+        predicted, fpga, packed = self.pending
         self.pending = None
+        if packed:
+            gray = unpack_mask(pack_mask(gray))
         logits = self.classify(gray)
         player = max(range(4), key=lambda c: (logits[c], -c))   # argmax, lowest class on a tie
+        if self.read_hand and player != 3:                      # no hand: keep the predicted move
+            predicted, fpga = player, beats(player)
         outcome = self.strategy.score(player, fpga)
         return {"player": player, "fpga": fpga, "outcome": outcome,
                 "player_score": self.strategy.player_score, "fpga_score": self.strategy.fpga_score,
