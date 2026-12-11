@@ -2,7 +2,11 @@
 // demo_control driving the real full_cnn: auto-run after reset, one run per switch
 // setting (all eight images against expected_prediction.mem), a button re-run, and a
 // switch change mid-inference settling on the final selection.
-module tb_demo_control;
+module tb_demo_control #(parameter int CONV1_CHANNELS = 8, parameter int CONV2_CHANNELS = 16);
+    // Conv1 + switch + Conv2 + FC + argmax, as in tb_two_layer_cnn
+    localparam int CNN_CYCLES = (CONV1_CHANNELS / 4) * 8100 + 13 + 1
+                              + (CONV2_CHANNELS / 4) * 169 * 9 * CONV1_CHANNELS + 13
+                              + CONV2_CHANNELS * 36 + 9 + 1;
     logic clk = 0, rst = 1;
     always #5 clk = ~clk;
 
@@ -17,7 +21,7 @@ module tb_demo_control;
     logic [2:0]  result_id;
     logic [15:0] run_count;
 
-    full_cnn cnn (.clk, .rst, .start, .image_id, .busy, .done, .error,
+    full_cnn #(.CONV1_CHANNELS(CONV1_CHANNELS), .CONV2_CHANNELS(CONV2_CHANNELS)) cnn (.clk, .rst, .start, .image_id, .busy, .done, .error,
                   .prediction(core_prediction), .logit, .cycle_count(core_cycle_count));
     demo_control dut (.clk, .rst, .sw, .run_btn, .start, .image_id, .busy, .done, .error,
                       .core_prediction, .core_cycle_count,
@@ -35,7 +39,7 @@ module tb_demo_control;
     task automatic wait_runs(input int n);
         fork
             wait (run_count == n);
-            begin repeat (60000) @(posedge clk); $fatal(1, "TIMEOUT waiting for run %0d", n); end
+            begin repeat (3 * CNN_CYCLES) @(posedge clk); $fatal(1, "TIMEOUT waiting for run %0d", n); end
         join_any
         disable fork;
         @(negedge clk);
@@ -43,7 +47,7 @@ module tb_demo_control;
 
     task automatic check(input int id, input int runs, input string what);
         if (!result_valid || result_id != id || prediction != expected[id][1:0] ||
-            cycle_count != 20593 || run_count != runs) begin
+            cycle_count != CNN_CYCLES || run_count != runs) begin
             errors++;
             $display("FAIL %s: valid %0b id %0d pred %0d (exp %0d) cycles %0d runs %0d (exp %0d)",
                      what, result_valid, result_id, prediction, expected[id], cycle_count, run_count, runs);

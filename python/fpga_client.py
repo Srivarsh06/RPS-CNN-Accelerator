@@ -7,7 +7,8 @@ Sends images and commands over the Urbana board's USB UART (115200 8N1). Needs p
     python fpga_client.py classify photo.jpg [more.png ...]   any image -> 32x32 gray -> FPGA
     python fpga_client.py stored 0 1 2                         the 8 images in the ROM
     python fpga_client.py baseline                             software vs accelerator timing
-    python fpga_client.py eval                                 all 216 test images, bit-exact check
+    python fpga_client.py eval [--webcam]                      all 216 test images (or the webcam
+                                                               test sessions), bit-exact check
     python fpga_client.py game                                 play rock-paper-scissors vs the FPGA
 
 Use --port COM5 if the board's port isn't found automatically.
@@ -27,13 +28,17 @@ sys.path.insert(0, str(HERE))
 CLASSES = ["rock", "paper", "scissors", "none"]
 OUTCOMES = ["no hand", "you win", "FPGA wins", "tie"]
 DATASET = HERE / "data" / "rps32.npz"
+WEBCAM_DATASET = HERE / "data" / "webcam32.npz"   # prep_webcam.py
 CLOCK_HZ = 100e6
 
 
+def to_gray32(im):
+    """Same preprocessing as prep_data.py: grayscale, BOX resize to 32x32 (PIL image in)."""
+    return np.asarray(im.convert("L").resize((32, 32), Image.BOX), dtype=np.uint8)
+
+
 def load_gray32(path):
-    """Same preprocessing as prep_data.py: grayscale, BOX resize to 32x32."""
-    im = Image.open(path).convert("L")
-    return np.asarray(im.resize((32, 32), Image.BOX), dtype=np.uint8)
+    return to_gray32(Image.open(path))
 
 
 def find_port():
@@ -91,7 +96,17 @@ class Board:
         self.command(b"N", "OK")
 
     def play(self, gray):
-        f = [int(v) for v in self.command(b"G" + np.asarray(gray, dtype=np.uint8).tobytes(), "G ")]
+        self.begin_round()
+        return self.finish_round(gray)
+
+    def begin_round(self):
+        """Send 'G' alone: the FPGA commits to its move now, before any image exists, then
+        waits for the 1024 image bytes (main.c play_round)."""
+        self.ser.write(b"G")
+        self.ser.flush()
+
+    def finish_round(self, gray):
+        f = [int(v) for v in self.command(np.asarray(gray, dtype=np.uint8).tobytes(), "G ")]
         return dict(zip(["player", "fpga", "outcome", "player_score", "fpga_score", "predicted"], f))
 
     def exit_game(self):
@@ -101,13 +116,7 @@ class Board:
 def reference():
     """Bit-exact numpy model of the accelerator (export_c_model.infer on the ROM weights)."""
     import export_c_model as m
-    model = {
-        "w1": m.unpack_weights("conv1_weights", 4, 9),
-        "w2": m.unpack_weights("conv2_weights", 8, 36),
-        "wf": m.unpack_weights("fc_weights", 4, 288),
-        "b1": m.read_mem("conv1_biases"), "b2": m.read_mem("conv2_biases"), "bf": m.read_mem("fc_biases"),
-        "mult": m.read_mem("requant_multipliers"), "shift": m.read_mem("requant_shifts"),
-    }
+    model = m.load_model()
     def run(gray):
         q = np.minimum((2 * gray.astype(np.int64) * 127 + 255) // 510, 127)
         return [int(v) for v in m.infer(q.reshape(1024), model)]
@@ -148,8 +157,10 @@ def cmd_baseline(board, args):
 
 
 def cmd_eval(board, args):
-    with np.load(DATASET) as data:
+    with np.load(WEBCAM_DATASET if args.webcam else DATASET) as data:
         images, labels = data["x_test"], data["y_test"]
+    if not len(labels):
+        raise SystemExit("the webcam dataset has no test session yet (see prep_webcam.py)")
     if args.limit:
         images, labels = images[:args.limit], labels[:args.limit]
     ref = reference()
@@ -206,6 +217,7 @@ def main():
     p = sub.add_parser("stored"); p.add_argument("ids", nargs="*", type=int)
     p = sub.add_parser("baseline"); p.add_argument("ids", nargs="*", type=int)
     p = sub.add_parser("eval"); p.add_argument("--limit", type=int)
+    p.add_argument("--webcam", action="store_true", help="the webcam test sessions instead of the original test set")
     sub.add_parser("game")
     args = parser.parse_args()
 

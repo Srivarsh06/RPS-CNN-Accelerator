@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from int8_reference import QMAX, QMIN, quantize_pixels
-from quantize import CLASSES, DATASET, ROOT, calibrate, evaluate, load_net
+from quantize import CLASSES, ROOT, load_net, quantize_all
 
 
 MEM_DIR = ROOT / "mem/milestone_2a"
@@ -77,11 +77,11 @@ def select_cases(truth, fp, pred):
 
 def export(destination):
     net = load_net()
-    with np.load(DATASET) as data:
-        model, metadata = calibrate(net, data["x_train"])
-        pixels = data["x_test"]
-        truth = data["y_test"]
-    report, fp, trace = evaluate(net, pixels, truth, model, metadata)
+    model, metadata, report, fp, trace, pixels, truth = quantize_all(net)
+    # The MicroBlaze firmware (quantize_upload in sw/rps_app/src/main.c) and
+    # fpga_client.reference() hard-code an input peak of 255.
+    if model.input_peak != 255:
+        raise SystemExit(f"calibration input peak is {model.input_peak}, but the firmware assumes 255")
     cases = select_cases(truth, fp, trace["prediction"])
     indices = [case["test_index"] for case in cases]
     destination.mkdir(parents=True, exist_ok=True)

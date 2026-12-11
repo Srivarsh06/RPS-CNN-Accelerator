@@ -14,6 +14,13 @@ python/export_mem.py  export packed FPGA ROMs and golden vectors -> mem/mileston
 python/test_milestone_2a.py  arithmetic tests and independent ROM decoding and replay
 python/export_c_model.py  model + demo images as a C header for the MicroBlaze baseline
 python/fpga_client.py  laptop side of the MicroBlaze system (send photos, baseline, eval, game)
+python/webcam_preview.py  live webcam view of the CNN input and INT8 reference prediction (no board);
+                      --collect NAME records labeled 32x32 frames into python/data/webcam/
+python/webcam_game.py  play RPS vs the FPGA from the webcam (--offline: simulated FPGA, no board)
+python/rps_game.py    Python port of the FPGA's strategy (main.c), tested by test_rps_game.py
+python/prep_webcam.py  webcam sessions -> data/webcam32.npz, train/test split by session
+python/rps_data.py    training data shared by train/quantize/export/evaluate (original + webcam)
+                      See docs/webcam.md for the webcam workflow.
 rtl/                  SystemVerilog (mac_lane, mac_engine, inference_ctrl stub, cycle_counter,
                       selftest_top + seg_display for the on-board MAC self-test,
                       demo_control + video_overlay for the HDMI demo,
@@ -67,11 +74,15 @@ Edits to RTL already included in the project are picked up from the source files
 
 ## Network (what the RTL has to implement)
 ```
-input 1x32x32 -> conv3x3 1->4 -> ReLU -> maxpool2 -> 4x15x15
-              -> conv3x3 4->8 -> ReLU -> maxpool2 -> 8x6x6
-              -> FC 288->4 -> argmax   (0 rock, 1 paper, 2 scissors, 3 none)
+input 1x32x32 -> conv3x3 1->C1  -> ReLU -> maxpool2 -> C1x15x15
+              -> conv3x3 C1->C2 -> ReLU -> maxpool2 -> C2x6x6
+              -> FC (C2*36)->4 -> argmax   (0 rock, 1 paper, 2 scissors, 3 none)
 ```
-4 conv1 filters = 4 MAC lanes. 1,492 parameters total (40 + 296 + 1,156), fits trivially in BRAM.
+The channel widths C1/C2 are parameters (`CONV1_CHANNELS`/`CONV2_CHANNELS` in the RTL,
+`--widths` in `train.py`); both must be multiples of 4, since the 4 MAC lanes compute four output
+channels at a time and each layer runs once per group of four. The hardware now uses **8/16**:
+3,556 parameters (80 + 1,168 + 2,308), 65,485 cycles per image (0.65 ms at 100 MHz). The original
+design was 4/8: 1,492 parameters, 20,593 cycles. See [docs/webcam.md](docs/webcam.md) for why.
 
 ## Status (Week 1)
 - [x] Dataset prepared (split by source photo, no leakage)

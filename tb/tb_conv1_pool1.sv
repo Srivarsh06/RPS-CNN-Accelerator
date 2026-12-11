@@ -1,11 +1,13 @@
 `timescale 1ns/1ps
 
-module tb_conv1_pool1;
+module tb_conv1_pool1 #(parameter int CONV1_CHANNELS = 8, parameter int CONV2_CHANNELS = 16);
     localparam int IMAGE_COUNT = 8;
-    localparam int CONV_SIZE = 3600;
-    localparam int POOL_SIZE = 900;
-    localparam int MAC_CYCLES = 8100;
-    localparam int INFERENCE_CYCLES = 8113;
+    localparam int GROUPS = CONV1_CHANNELS / 4;
+    localparam int CONV_SIZE = CONV1_CHANNELS * 900;
+    localparam int POOL_SIZE = CONV1_CHANNELS * 225;
+    localparam int MAC_CYCLES = GROUPS * 8100;      // 900 positions x 9 taps per group of four
+    localparam int INFERENCE_CYCLES = MAC_CYCLES + 13;
+    localparam int ACT_ADDR_WIDTH = $clog2(CONV1_CHANNELS*225 + CONV2_CHANNELS*36);
 
     logic clk = 0;
     always #5 clk = ~clk;
@@ -14,11 +16,11 @@ module tb_conv1_pool1;
     wire busy, done, error;
     wire [31:0] cycle_count;
     logic activation_read_en = 0;
-    logic [10:0] activation_read_addr = '0;
+    logic [ACT_ADDR_WIDTH-1:0] activation_read_addr = '0;
     wire signed [7:0] activation_read_data;
 
     logic signed [31:0] expected_acc [0:IMAGE_COUNT*CONV_SIZE-1];
-    logic signed [31:0] expected_bias [0:3];
+    logic signed [31:0] expected_bias [0:CONV1_CHANNELS-1];
     logic signed [7:0] expected_q [0:IMAGE_COUNT*CONV_SIZE-1];
     logic signed [7:0] expected_relu [0:IMAGE_COUNT*CONV_SIZE-1];
     logic signed [7:0] expected_pool [0:IMAGE_COUNT*POOL_SIZE-1];
@@ -29,7 +31,7 @@ module tb_conv1_pool1;
     bit seen_relu [0:CONV_SIZE-1];
     bit seen_write [0:POOL_SIZE-1];
 
-    conv1_pool1 dut (.prediction(), .logit(),
+    conv1_pool1 #(.CONV1_CHANNELS(CONV1_CHANNELS), .CONV2_CHANNELS(CONV2_CHANNELS)) dut (.prediction(), .logit(),
         .upload_read_en(), .upload_read_pixel(), .upload_read_data(8'sd0), .*);
 
     // The deployment pipeline folds saturation and ReLU into one stage.
@@ -42,16 +44,16 @@ module tb_conv1_pool1;
         .relu(1'b0), .out_valid(q_valid), .result(q_result)
     );
 
-    function automatic int conv_index(input int tile, position, lane);
+    function automatic int conv_index(input int tile, position, channel);
         int row, col;
         row = (tile / 15) * 2 + (position / 2);
         col = (tile % 15) * 2 + (position % 2);
-        return (lane * 30 + row) * 30 + col;
+        return (channel * 30 + row) * 30 + col;
     endfunction
 
     // Observe inputs on their consuming edges, including the physical RAM port.
     always @(posedge clk) begin : scoreboard
-        int idx, golden, tap_no, pos_no, tile, pixel;
+        int idx, golden, tap_no, pos_no, tile, pixel, grp, channel;
         if ((rst || !busy) && dut.activations.write_en !== 1'b0)
             $fatal(1, "Activation write without an active transaction");
         if (!rst) begin
@@ -61,12 +63,13 @@ module tb_conv1_pool1;
             if (dut.issue) begin
                 tap_no = issued % 9;
                 pos_no = (issued / 9) % 4;
-                tile = issued / 36;
+                tile = (issued / 36) % 225;
+                grp = issued / 8100;
                 pixel = ((tile / 15) * 2 + pos_no / 2 + tap_no / 3) * 32
                         + (tile % 15) * 2 + pos_no % 2 + tap_no % 3;
                 if (issued >= MAC_CYCLES || dut.images.int8_image_id !== 3'(active_image) ||
                     dut.images.int8_pixel !== 10'(pixel) ||
-                    dut.parameters_rom.weight_addr !== 9'(tap_no))
+                    int'(dut.parameters_rom.weight_addr) != grp*9 + tap_no || dut.group !== grp)
                     $fatal(1, "Image %0d invalid ROM request %0d", active_image, issued);
                 issued++;
             end
@@ -77,23 +80,24 @@ module tb_conv1_pool1;
             end
             if (dut.capture) begin
                 for (int lane = 0; lane < 4; lane++) begin
-                    idx = conv_index(int'(dut.completed_tile), int'(dut.completed_position), lane);
+                    channel = int'(dut.completed_tag.group) * 4 + lane;
+                    idx = conv_index(int'(dut.completed_tile), int'(dut.completed_position), channel);
                     golden = active_image*CONV_SIZE + idx;
                     if (idx < 0 || idx >= CONV_SIZE || seen_raw[idx])
                         $fatal(1, "Invalid or duplicate MAC sample %0d", idx);
                     // Exported accumulators include bias. Subtract the independently
                     // loaded exported bias to recover the expected raw dot product.
-                    if (dut.mac_acc[lane] !== expected_acc[golden] - expected_bias[lane])
+                    if (dut.mac_acc[lane] !== expected_acc[golden] - expected_bias[channel])
                         $fatal(1, "Image %0d raw MAC mismatch at index %0d: got %0d expected %0d",
                                active_image, idx, dut.mac_acc[lane],
-                               expected_acc[golden] - expected_bias[lane]);
+                               expected_acc[golden] - expected_bias[channel]);
                     seen_raw[idx] = 1;
                     raw_count++;
                 end
             end
             if (dut.requant_in_valid) begin
                 idx = conv_index(int'(dut.requant_in_tag.tile), int'(dut.requant_in_tag.position),
-                                 int'(dut.requant_in_tag.lane));
+                                 int'(dut.requant_in_tag.group) * 4 + int'(dut.requant_in_tag.lane));
                 if (idx < 0 || idx >= CONV_SIZE || seen_bias[idx])
                     $fatal(1, "Invalid or duplicate biased sample %0d", idx);
                 if (dut.biased_acc !== expected_acc[active_image*CONV_SIZE + idx])
@@ -105,7 +109,7 @@ module tb_conv1_pool1;
                 $fatal(1, "Requantization output valid mismatch");
             if (dut.requant_out_valid) begin
                 idx = conv_index(int'(dut.result_tag.tile), int'(dut.result_tag.position),
-                                 int'(dut.result_tag.lane));
+                                 int'(dut.result_tag.group) * 4 + int'(dut.result_tag.lane));
                 golden = active_image*CONV_SIZE + idx;
                 if (idx < 0 || idx >= CONV_SIZE || seen_relu[idx])
                     $fatal(1, "Invalid or duplicate ReLU sample %0d", idx);
@@ -178,7 +182,7 @@ module tb_conv1_pool1;
         if (read_back) begin
             activation_read_en = 1;
             for (int addr = 0; addr < POOL_SIZE; addr++) begin
-                activation_read_addr = 11'(addr);
+                activation_read_addr = ACT_ADDR_WIDTH'(addr);
                 @(negedge clk);
                 if (activation_read_data !== expected_pool[id*POOL_SIZE + addr])
                     $fatal(1, "Image %0d BRAM readback mismatch at address %0d", id, addr);
@@ -187,8 +191,8 @@ module tb_conv1_pool1;
             end
             activation_read_en = 0;
         end
-        $display("Image %0d passed in %0d cycles (3600 samples per boundary, 900 BRAM writes)",
-                 id, elapsed);
+        $display("Image %0d passed in %0d cycles (%0d samples per boundary, %0d BRAM writes)",
+                 id, elapsed, CONV_SIZE, POOL_SIZE);
     endtask
 
     task automatic reject_image(input logic [7:0] invalid_id);
@@ -234,7 +238,8 @@ module tb_conv1_pool1;
         reject_image(8'd8);
         for (int id = 0; id < IMAGE_COUNT; id++)
             run_inference(id, id == 0);
-        $display("Eight-image total: 28,800 raw, biased, requantized and ReLU values each; 7,200 pooled bytes");
+        $display("Eight-image total: %0d raw, biased, requantized and ReLU values each; %0d pooled bytes (%0d/%0d channels)",
+                 IMAGE_COUNT*CONV_SIZE, IMAGE_COUNT*POOL_SIZE, CONV1_CHANNELS, CONV2_CHANNELS);
 
         reject_image(8'hff);
         run_inference(7, 0, 0);
@@ -249,7 +254,7 @@ module tb_conv1_pool1;
     end
 
     initial begin
-        #1500000;
+        #(INFERENCE_CYCLES * 10 * 20 + 100000);
         $fatal(1, "Conv1/Pool1 simulation timeout");
     end
 endmodule

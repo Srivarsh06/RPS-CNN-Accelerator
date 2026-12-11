@@ -7,13 +7,14 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+import rps_data
 from int8_reference import (INT32, MULTIPLIER_MAX, QMAX, QMIN, Layer, Model,
                             accumulator_bounds, infer, quantize_pixels)
 from train import CLASSES, RPSNet
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DATASET = ROOT / "python/data/rps32.npz"
+DATASET = rps_data.ORIGINAL
 CHECKPOINT = ROOT / "python/model/rps_cnn.pt"
 
 
@@ -60,9 +61,7 @@ def quantize_layer(module, input_scale, output_scale=None):
 
 def load_net():
     torch.set_num_threads(1)
-    net = RPSNet()
-    net.load_state_dict(torch.load(CHECKPOINT, map_location="cpu", weights_only=True))
-    return net.eval()
+    return RPSNet.load(CHECKPOINT).eval()
 
 
 def float_input(images):
@@ -156,11 +155,34 @@ def evaluate(net, pixels, truth, model, metadata):
     return report, fp, trace
 
 
+def score(net, pixels, truth, model):
+    """FP32 and INT8 accuracy and confusion on one test set."""
+    fp = float_predictions(net, pixels)
+    pred = infer(quantize_pixels(pixels, model.input_peak)[:, None], model)["prediction"]
+    return {"test_images": len(truth),
+            "fp32_correct": int(np.count_nonzero(fp == truth)),
+            "int8_correct": int(np.count_nonzero(pred == truth)),
+            "fp32_accuracy": float(np.mean(fp == truth)), "int8_accuracy": float(np.mean(pred == truth)),
+            "predictions_agree": int(np.count_nonzero(fp == pred)),
+            "int8_confusion": confusion(truth, pred)}
+
+
+def quantize_all(net):
+    """Calibrate on every training image (original + webcam) and evaluate each test set.
+    The detailed report is on the original test set; others get a score() summary."""
+    x_train, _, tests = rps_data.load()
+    model, metadata = calibrate(net, x_train)
+    metadata["calibration_sources"] = ["original", "webcam"] if rps_data.use_webcam() else ["original"]
+    pixels, truth = tests["original"]
+    report, fp, trace = evaluate(net, pixels, truth, model, metadata)
+    report["other_test_sets"] = {name: score(net, x, y, model) for name, (x, y) in tests.items()
+                                 if name != "original"}
+    return model, metadata, report, fp, trace, pixels, truth
+
+
 def main():
     net = load_net()
-    with np.load(DATASET) as data:
-        model, metadata = calibrate(net, data["x_train"])
-        report, _, _ = evaluate(net, data["x_test"], data["y_test"], model, metadata)
+    _, _, report, _, _, _, _ = quantize_all(net)
     print(json.dumps(report, indent=2))
 
 

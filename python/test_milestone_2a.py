@@ -11,8 +11,8 @@ import numpy as np
 from export_mem import MEM_DIR, pack_weights, select_cases, write_mem
 from int8_reference import (Layer, Model, accumulator_bounds, classify, conv2d,
                             infer, quantize_pixels, requantize, round_shift)
-from quantize import (CLASSES, DATASET, calibrate, encode_multiplier, evaluate,
-                      load_net, quantize_bias)
+import rps_data
+from quantize import (CLASSES, encode_multiplier, load_net, quantize_all, quantize_bias)
 
 
 def decode_hex(path, bits, signed=False):
@@ -83,7 +83,7 @@ def scalar_trace(image, weights, biases, multipliers, shifts):
                         for dy in range(2) for dx in range(2))
         trace.update({f"{name}_acc": acc, f"{name}_q": q,
                       f"{name}_relu": relu, f"{name}_pool": image})
-    features = [int(image[c, y, x]) for c in range(8) for y in range(6) for x in range(6)]
+    features = [int(image[c, y, x]) for c in range(image.shape[0]) for y in range(6) for x in range(6)]
     logits = [sum(a * int(w) for a, w in zip(features, weights[2][out])) + int(biases[2][out])
               for out in range(4)]
     trace["logits"] = logits
@@ -188,15 +188,15 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(len({c["test_index"] for c in cases}), len(cases))
         self.assertTrue(any(c["role"] == "int8_misclassified" for c in cases))
         net = load_net()
-        with np.load(DATASET) as data:
-            model, metadata = calibrate(net, data["x_train"])
-            pixels, truth = data["x_test"], data["y_test"]
-        report, fp, reference = evaluate(net, pixels, truth, model, metadata)
-        self.assertEqual((report["test_images"], report["fp32_correct"]), (216, 200))
+        model, metadata, report, fp, reference, pixels, truth = quantize_all(net)
+        trained = json.loads((Path(rps_data.HERE) / "model" / "metrics.json").read_text())
+        self.assertEqual(report["test_images"], 216)
+        self.assertEqual(report["fp32_correct"], round(trained["test_acc"] * trained["n_test"]))
         self.assertGreaterEqual(report["int8_minus_fp32_percentage_points"], -2)
         self.assertEqual(cases, select_cases(truth, fp, reference["prediction"]))
         self.assertEqual(manifest["quantization"]["input_peak_gray"], model.input_peak)
-        self.assertEqual(manifest["quantization"]["calibration_images"], 636)
+        self.assertEqual(model.input_peak, 255)   # the firmware's quantize_upload assumes 255
+        self.assertEqual(manifest["quantization"]["calibration_images"], len(rps_data.load()[1]))
         self.assertEqual(manifest["format"]["logit_scale"],
                          manifest["quantization"]["layers"]["fc"]["accumulator_scale"])
         for key in ("fp32_correct", "int8_correct", "predictions_agree", "int8_confusion",
@@ -223,7 +223,10 @@ class ExportTests(unittest.TestCase):
             return words if value_bits else words.reshape(shape)
 
         weights, biases = [], []
-        for name, shape in (("conv1", (4, 1, 3, 3)), ("conv2", (8, 4, 3, 3)), ("fc", (4, 288))):
+        shapes = {name: getattr(model, name).weights.shape for name in ("conv1", "conv2", "fc")}
+        self.assertEqual(shapes["conv2"][1], shapes["conv1"][0])
+        self.assertEqual(shapes["fc"], (4, shapes["conv2"][0] * 36))
+        for name, shape in shapes.items():
             layer = getattr(model, name)
             packed = read(f"{name}_weights", 32, shape, True, "parameters", 8)
             weights.append(decode_weights(packed, shape))
@@ -250,7 +253,7 @@ class ExportTests(unittest.TestCase):
 
         scalar = [scalar_trace(image, weights, biases, multipliers, shifts) for image in quantized]
         stages = {"logits": (32, (4,)), "prediction": (8, ())}
-        for name, channels, side in (("conv1", 4, 30), ("conv2", 8, 13)):
+        for name, channels, side in (("conv1", shapes["conv1"][0], 30), ("conv2", shapes["conv2"][0], 13)):
             for stage, bits in (("acc", 32), ("q", 8), ("relu", 8), ("pool", 8)):
                 spatial = side // 2 if stage == "pool" else side
                 stages[f"{name}_{stage}"] = (bits, (channels, spatial, spatial))

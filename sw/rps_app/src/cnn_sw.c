@@ -1,6 +1,6 @@
 /* Software baseline: the same INT8 CNN as the accelerator, bit-exact, in plain C.
- * conv1 3x3 (1->4) + requant + ReLU + 2x2 pool, conv2 3x3 (4->8) + requant + ReLU + pool,
- * fc 288->4, argmax (lowest index wins ties). Arithmetic follows python/int8_reference.py. */
+ * conv1 3x3 (1->CONV1_CH) + requant + ReLU + 2x2 pool, conv2 3x3 (CONV1_CH->CONV2_CH)
+ * + requant + ReLU + pool, fc (CONV2_CH*36)->4, argmax (lowest index wins ties). Arithmetic follows python/int8_reference.py. */
 #include "cnn_sw.h"
 #include "model_data.h"
 
@@ -49,16 +49,17 @@ static void conv_pool(const int8_t *in, int cin, int h, int w,
 
 int cnn_sw_infer(const int8_t image[1024], int32_t logits[4])
 {
-    static int8_t pool1[4 * 15 * 15];
-    static int8_t pool2[8 * 6 * 6];
+    enum { FC_IN = CONV2_CH * 6 * 6 };
+    static int8_t pool1[CONV1_CH * 15 * 15];
+    static int8_t pool2[FC_IN];
 
-    conv_pool(image, 1, 32, 32, CONV1_W, CONV1_B, 4, CONV1_MULT, CONV1_SHIFT, pool1);
-    conv_pool(pool1, 4, 15, 15, CONV2_W, CONV2_B, 8, CONV2_MULT, CONV2_SHIFT, pool2);
+    conv_pool(image, 1, 32, 32, CONV1_W, CONV1_B, CONV1_CH, CONV1_MULT, CONV1_SHIFT, pool1);
+    conv_pool(pool1, CONV1_CH, 15, 15, CONV2_W, CONV2_B, CONV2_CH, CONV2_MULT, CONV2_SHIFT, pool2);
 
     int best = 0;
     for (int o = 0; o < 4; o++) {
         int32_t acc = FC_B[o];
-        for (int i = 0; i < 288; i++) acc += pool2[i] * FC_W[o * 288 + i];
+        for (int i = 0; i < FC_IN; i++) acc += pool2[i] * FC_W[o * FC_IN + i];
         logits[o] = acc;
         if (acc > logits[best]) best = o;
     }

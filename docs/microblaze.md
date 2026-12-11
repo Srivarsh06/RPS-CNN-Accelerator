@@ -84,9 +84,9 @@ Measured on the Urbana board on December 4, 2026 (`mb_cnn_top`, all clocks 100 M
 | Test | Result |
 |---|---|
 | `fpga_client.py stored` | images 0-7 predict as in simulation (`expected_prediction.mem`) |
-| `fpga_client.py eval` (all 216 test images uploaded over UART) | **191/216 = 88.43%** (original model), the INT8 model's accuracy; **216/216** logit sets bit-identical to the reference. Retrained model: **203/216 = 93.98%**, 216/216 bit-exact ([accuracy.md](accuracy.md)) |
+| `fpga_client.py eval` (all 216 test images uploaded over UART) | **191/216 = 88.43%** (original model), the INT8 model's accuracy; **216/216** logit sets bit-identical to the reference. Retrained model: **203/216 = 93.98%**, 216/216 bit-exact ([accuracy.md](accuracy.md)). 8/16 wall model: **210/216 = 97.22%**, 216/216 bit-exact; webcam wall test session **404/440 = 91.82%**, 440/440 bit-exact ([webcam.md](webcam.md#what-worked)) |
 | `fpga_client.py classify` on resized RGB JPEGs | classified, logits identical to the reference |
-| `fpga_client.py baseline` | software 1,129,608 cycles (**11.30 ms**) vs accelerator 20,625 cycles (**0.206 ms**): **54.8x faster**, identical logits (and both equal the golden logits). Retrained model: 10.93 ms vs 0.206 ms, 53.0x |
+| `fpga_client.py baseline` | software 1,129,608 cycles (**11.30 ms**) vs accelerator 20,625 cycles (**0.206 ms**): **54.8x faster**, identical logits (and both equal the golden logits). Retrained model: 10.93 ms vs 0.206 ms, 53.0x. 8/16 network: software 2,870,412 cycles (28.70 ms) vs accelerator 65,514 cycles (0.655 ms), 43.8x |
 | `fpga_client.py game` | FPGA switched to the counter-move after two repeats of the same hand |
 
 - The software baseline is `sw/rps_app/src/cnn_sw.c`, compiled at -O2 with the MicroBlaze hardware
@@ -94,8 +94,9 @@ Measured on the Urbana board on December 4, 2026 (`mb_cnn_top`, all clocks 100 M
   The 64-bit requantization product is done in software (`__muldi3`), as the 32-bit MicroBlaze has
   no 64-bit multiply.
 - The accelerator time is measured by software with the AXI timer, from the start write until the
-  status poll sees DONE, so it includes AXI and polling overhead (31 cycles). The core itself takes
-  20,593 cycles. The register at 0x20 reads 20,594 because it also counts the start handshake.
+  status poll sees DONE, so it includes AXI and polling overhead (about 30 cycles). The 4/8 core
+  takes 20,593 cycles and the 8/16 core 65,485. The register at 0x20 reads one more (20,594 and
+  65,486) because it also counts the start handshake.
 - Image upload time is dominated by the UART: 1 KB at 115200 baud is about 90 ms per image.
 
 Build: WNS +1.139 ns, WHS +0.013 ns, no critical warnings; 3,777 LUTs (11.6%), 3,419 FFs,
@@ -113,7 +114,7 @@ ID 8 in the CNN, and the grayscale display window. A camera only has to fill tho
 - **RTL:** a capture block in the PCLK domain that box-averages the frame down to 32x32 (the same
   BOX filter as `prep_data.py`) and writes through a dual-clock RAM, like the gray window. A
   "capture" register bit tells MicroBlaze a new frame is ready; MicroBlaze (or a small FSM)
-  quantizes it and runs ID 8. At 30 frames/s with 0.2 ms per inference, the CNN is never the bottleneck.
+  quantizes it and runs ID 8. At 30 frames/s with 0.65 ms per inference, the CNN is never the bottleneck.
 - **SCCB setup** from MicroBlaze with an AXI IIC block (about 20 register writes from the OV7670
   datasheet), or a small ROM-driven FSM.
 - **Model:** the training photos are green-screen hand photos. Camera frames will look different
@@ -122,4 +123,5 @@ ID 8 in the CNN, and the grayscale display window. A camera only has to fill tho
   does not change.
 - **Until then:** `fpga_client.py classify` sends photos taken with any phone or laptop camera,
   and the game takes file paths, so the whole camera-to-HDMI flow can be shown with the laptop as
-  the camera.
+  the camera. The laptop webcam route (live preview, collecting webcam training data, retraining)
+  is in [webcam.md](webcam.md).

@@ -55,9 +55,11 @@ Same recipe and cross-validation, wider convolutions (the layer structure is unc
 | 8 / 16 | 3,556 | 91.1% |
 | 16 / 32 | 9,412 | 93.6% |
 
-The RTL hard-codes 4 conv1 filters (one per MAC lane), 8 conv2 filters, and a 288-input FC
-layer. A wider network needs the schedule, the activation buffer sizes, and the weight ROM
-layout changed. With the same 4 lanes, latency grows with the MAC count (82,224 MACs today =
-20,556 four-lane cycles): 8/16 is 261,792 MACs, about 65k cycles (0.65 ms, 3.2x), and 16/32 is
-912,960 MACs, about 228k cycles (2.3 ms, 11x). Both are still well under a 30 frames/s camera's
-33 ms and the UART's 90 ms per image. More lanes would cut that latency.
+The RTL now takes the widths as parameters (`CONV1_CHANNELS`, `CONV2_CHANNELS`, multiples of 4)
+and the hardware runs **8/16**. With the same 4 lanes, latency grows with the MAC count: 4/8 is
+82,224 MACs and 20,593 cycles; 8/16 is 261,792 MACs and 65,485 cycles (0.65 ms, 3.2x); 16/32
+would be 912,960 MACs, about 228k cycles (2.3 ms). All are well under a 30 frames/s camera's 33 ms
+and the UART's 90 ms per image. More lanes would cut the latency.
+
+On the cross-scene webcam data, wider networks did not help (they memorized backgrounds). Trained
+for one fixed play setup, they did: see [webcam.md](webcam.md#what-worked).

@@ -3,7 +3,10 @@
 // inference_axi_lite plus an uploaded image (ID 8). Software writes the image's INT8
 // pixels (0x400-0x7FF, read by the CNN) and grayscale pixels (0x800-0xBFF, read by the
 // HDMI display on the pixel clock), then selects ID 8 and starts as for a stored image.
-module cnn_upload_system (
+module cnn_upload_system #(
+    parameter int CONV1_CHANNELS = 8,
+    parameter int CONV2_CHANNELS = 16
+) (
     input  logic         aclk,
     input  logic         aresetn,
     input  logic [11:0]  s_axi_awaddr,
@@ -64,11 +67,12 @@ module cnn_upload_system (
     logic        [9:0]  upload_read_pixel;
     logic signed [7:0]  upload_read_data;
 
-    conv1_pool1 #(.FULL_NETWORK(1'b1), .UPLOAD_IMAGE(1'b1)) core (
+    conv1_pool1 #(.FULL_NETWORK(1'b1), .UPLOAD_IMAGE(1'b1), .CONV1_CHANNELS(CONV1_CHANNELS),
+                  .CONV2_CHANNELS(CONV2_CHANNELS)) core (
         .clk(aclk), .rst(!aresetn), .start(core_start),
         .image_id(core_upload ? 8'd8 : {5'd0, core_image_id}),
         .busy, .done(core_done), .error(core_error), .cycle_count(core_cycles),
-        .activation_read_en(1'b0), .activation_read_addr(11'd0), .activation_read_data(),
+        .activation_read_en(1'b0), .activation_read_addr('0), .activation_read_data(),
         .prediction(core_prediction), .logit(core_logit),
         .upload_read_en, .upload_read_pixel, .upload_read_data
     );

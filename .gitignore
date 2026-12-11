@@ -28,6 +28,9 @@ vivado/milestone_4a_synth/
 __pycache__/
 *.pyc
 .venv/
+# webcam snapshots and full-color crops (photos of people); the 32x32 training PNGs are kept
+python/webcam_snaps/
+python/data/webcam/**/*_crop.jpg
 
 # MicroBlaze hardware export and Vitis workspace
 /vivado/*.xsa

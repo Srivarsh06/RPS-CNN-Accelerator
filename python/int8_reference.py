@@ -112,7 +112,7 @@ def infer(x, model):
         for suffix, tensor in (("mac", mac), ("acc", acc), ("rounded", rounded),
                                ("q", quantized), ("relu", relu), ("pool", x)):
             trace[f"{name}_{suffix}"] = tensor
-    trace["fc_mac"] = x.reshape(len(x), 288).astype(np.int32) @ checked_weights(model.fc).T
+    trace["fc_mac"] = x.reshape(len(x), -1).astype(np.int32) @ checked_weights(model.fc).T
     trace["logits"] = trace["fc_mac"] + model.fc.bias
     trace["prediction"] = classify(trace["logits"])
     return trace

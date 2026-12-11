@@ -3,7 +3,11 @@
 // the INT8 window and run as image 8; its logits and prediction must equal the stored-image
 // results in expected_logits.mem. Also checks a stored-image run, byte-strobe writes, the
 // grayscale display port, SLVERR for window writes while busy, and ERROR for ID 9.
-module tb_cnn_upload_system;
+module tb_cnn_upload_system #(parameter int CONV1_CHANNELS = 8, parameter int CONV2_CHANNELS = 16);
+    // Conv1 + switch + Conv2 + FC + argmax, as in tb_two_layer_cnn
+    localparam int CNN_CYCLES = (CONV1_CHANNELS / 4) * 8100 + 13 + 1
+                              + (CONV2_CHANNELS / 4) * 169 * 9 * CONV1_CHANNELS + 13
+                              + CONV2_CHANNELS * 36 + 9 + 1;
     logic aclk = 0, aresetn = 0;
     always #5 aclk = ~aclk;
     logic pix_clk = 0;
@@ -25,7 +29,7 @@ module tb_cnn_upload_system;
     logic [9:0]  pix_addr = '0;
     logic [7:0]  pix_gray;
 
-    cnn_upload_system dut (.*);
+    cnn_upload_system #(.CONV1_CHANNELS(CONV1_CHANNELS), .CONV2_CHANNELS(CONV2_CHANNELS)) dut (.*);
 
     logic [7:0]  int8_mem [0:8191];
     logic [7:0]  gray_mem [0:8191];
@@ -102,7 +106,7 @@ module tb_cnn_upload_system;
             if (data !== expected_logits[expect_as*4+c])
                 fail($sformatf("image %0d as %0d: logit %0d = %0d, expected %0d", image_id, expect_as, c, $signed(data), $signed(expected_logits[expect_as*4+c])));
         end
-        if (result_id != image_id || prediction != expected_pred[expect_as][1:0] || cycle_count != 20593)
+        if (result_id != image_id || prediction != expected_pred[expect_as][1:0] || cycle_count != CNN_CYCLES)
             fail($sformatf("display outputs: id %0d pred %0d cycles %0d", result_id, prediction, cycle_count));
         write_ok(12'h004, 32'h2);   // clear DONE
         $display("image %0d (data of %0d): class %0d, logits match", image_id, expect_as, prediction);

@@ -1,29 +1,53 @@
-"""Train the small hardware-friendly CNN. Run:  python train.py
-Input : data/rps32.npz (from prep_data.py)
+"""Train the small hardware-friendly CNN. Run:  python train.py [--no-webcam] [--epochs N]
+Input : data/rps32.npz (from prep_data.py), plus data/webcam32.npz (prep_webcam.py) if it exists
 Output: model/rps_cnn.pt, model/metrics.json, model/confusion.png (if matplotlib present)
+Each test set (original, webcam) is scored separately; the webcam one holds whole sessions.
 
-Architecture (chosen so every op maps to the planned RTL; no padding, no batchnorm, no bias-free tricks):
+Architecture (chosen so every op maps to the RTL; no padding, no batchnorm, no bias-free tricks).
+C1/C2 are the channel widths (WIDTHS, default 8/16; --widths 4 8 trains the original net).
+Both must be multiples of 4: the accelerator runs four output channels at a time.
   input  1x32x32
-  conv1  3x3, 1->4,  valid  -> 4x30x30   ReLU   (4 filters = 4 MAC lanes)
-  pool   2x2 max            -> 4x15x15
-  conv2  3x3, 4->8,  valid  -> 8x13x13   ReLU
-  pool   2x2 max (floor)    -> 8x6x6
-  fc     288 -> 4  (argmax)
+  conv1  3x3, 1->C1,  valid  -> C1x30x30   ReLU
+  pool   2x2 max             -> C1x15x15
+  conv2  3x3, C1->C2, valid  -> C2x13x13   ReLU
+  pool   2x2 max (floor)     -> C2x6x6
+  fc     C2*36 -> 4  (argmax)
 """
-import json, os
+import argparse, json, os
+from pathlib import Path
 import numpy as np
 import torch, torch.nn as nn, torch.nn.functional as F
+import rps_data
 
 CLASSES = ["rock", "paper", "scissors", "none"]
+MODEL_DIR = Path(__file__).resolve().parent / "model"
 torch.manual_seed(385); np.random.seed(385)
 
 
+WIDTHS = (8, 16)
+
+
 class RPSNet(nn.Module):
-    def __init__(self):
+    def __init__(self, widths=WIDTHS):
         super().__init__()
-        self.conv1 = nn.Conv2d(1, 4, 3)
-        self.conv2 = nn.Conv2d(4, 8, 3)
-        self.fc = nn.Linear(8 * 6 * 6, 4)
+        c1, c2 = widths
+        if c1 % 4 or c2 % 4:
+            raise ValueError(f"channel widths must be multiples of 4, got {widths}")
+        self.conv1 = nn.Conv2d(1, c1, 3)
+        self.conv2 = nn.Conv2d(c1, c2, 3)
+        self.fc = nn.Linear(c2 * 6 * 6, 4)
+
+    @property
+    def widths(self):
+        return self.conv1.out_channels, self.conv2.out_channels
+
+    @classmethod
+    def load(cls, path):
+        """Rebuild a saved net at whatever widths it was trained with."""
+        state = torch.load(path, map_location="cpu", weights_only=True)
+        net = cls((state["conv1.weight"].shape[0], state["conv2.weight"].shape[0]))
+        net.load_state_dict(state)
+        return net
 
     def forward(self, x):
         x = F.max_pool2d(F.relu(self.conv1(x)), 2)
@@ -50,17 +74,32 @@ def augment(x):
     return ((out - .5) * c + .5 + b).clamp(0, 1)
 
 
-def main():
-    d = np.load("data/rps32.npz")
-    xtr = torch.tensor(d["x_train"], dtype=torch.float32)[:, None] / 255
-    ytr = torch.tensor(d["y_train"])
-    xte = torch.tensor(d["x_test"], dtype=torch.float32)[:, None] / 255
-    yte = torch.tensor(d["y_test"])
+def to_tensor(images):
+    return torch.tensor(images, dtype=torch.float32)[:, None] / 255
 
-    net = RPSNet()
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--no-webcam", action="store_true", help="train on the original dataset only")
+    parser.add_argument("--epochs", type=int, default=300)
+    parser.add_argument("--widths", type=int, nargs=2, default=WIDTHS, metavar=("C1", "C2"),
+                        help=f"conv1 and conv2 channels, multiples of 4 (default {WIDTHS[0]} {WIDTHS[1]})")
+    args = parser.parse_args()
+
+    webcam = rps_data.use_webcam(False if args.no_webcam else None)
+    x_train, y_train, tests = rps_data.load(webcam)
+    xtr, ytr = to_tensor(x_train), torch.tensor(y_train)
+    tests = {name: (to_tensor(x), torch.tensor(y)) for name, (x, y) in tests.items()}
+    print(f"train {len(ytr)} images, per class {np.bincount(y_train, minlength=4).tolist()}"
+          f" ({'with' if webcam else 'without'} webcam data)")
+    for name, (_, y) in tests.items():
+        print(f"test '{name}' {len(y)} images, per class {np.bincount(y.numpy(), minlength=4).tolist()}")
+
+    net = RPSNet(tuple(args.widths))
+    print(f"widths {net.widths}, {sum(p.numel() for p in net.parameters())} params")
     opt = torch.optim.Adam(net.parameters(), 3e-3, weight_decay=1e-4)
     # Recipe picked by 4-fold cross-validation on the training set (docs/accuracy.md)
-    EPOCHS, BS = 300, 32
+    EPOCHS, BS = args.epochs, 32
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 6e-3, total_steps=EPOCHS * ((len(xtr) + BS - 1) // BS))
     for ep in range(EPOCHS):
         net.train(); perm = torch.randperm(len(xtr)); tl = 0
@@ -71,34 +110,44 @@ def main():
         if ep % 10 == 9 or ep == EPOCHS - 1:
             net.eval()
             with torch.no_grad():
-                acc = (net(xte).argmax(1) == yte).float().mean().item()
-            print(f"epoch {ep+1:3d}  train_loss {tl/len(xtr):.4f}  test_acc {acc:.3f}")
+                accs = "  ".join(f"{name}_acc {(net(x).argmax(1) == y).float().mean().item():.3f}"
+                                 for name, (x, y) in tests.items())
+            print(f"epoch {ep+1:3d}  train_loss {tl/len(xtr):.4f}  {accs}")
 
     net.eval()
+    results = {}
     with torch.no_grad():
-        pred = net(xte).argmax(1)
         tr_acc = (net(xtr).argmax(1) == ytr).float().mean().item()
-    cm = np.zeros((4, 4), int)
-    for t, p in zip(yte.tolist(), pred.tolist()):
-        cm[t, p] += 1
-    acc = float((pred == yte).float().mean())
-    print("\nfloat32 test accuracy:", round(acc, 4), " train acc:", round(tr_acc, 4))
-    print("confusion (rows=true, cols=pred)", CLASSES); print(cm)
+        for name, (x, y) in tests.items():
+            pred = net(x).argmax(1)
+            cm = np.zeros((4, 4), int)
+            for t, p in zip(y.tolist(), pred.tolist()):
+                cm[t, p] += 1
+            results[name] = {"test_acc": float((pred == y).float().mean()), "confusion": cm.tolist(), "n_test": len(y)}
+    print(f"\nfloat32 train acc: {tr_acc:.4f}")
+    for name, r in results.items():
+        print(f"float32 '{name}' test accuracy: {r['test_acc']:.4f}  confusion (rows=true, cols=pred) {CLASSES}")
+        print(np.array(r["confusion"]))
     print("params:", sum(p.numel() for p in net.parameters()))
 
-    os.makedirs("model", exist_ok=True)
-    torch.save(net.state_dict(), "model/rps_cnn.pt")
-    json.dump({"test_acc": acc, "train_acc": tr_acc, "classes": CLASSES,
-               "confusion": cm.tolist(), "n_test": len(yte)}, open("model/metrics.json", "w"), indent=2)
+    MODEL_DIR.mkdir(exist_ok=True)
+    torch.save(net.state_dict(), MODEL_DIR / "rps_cnn.pt")
+    original = results["original"]
+    metrics = {"test_acc": original["test_acc"], "train_acc": tr_acc, "classes": CLASSES,
+               "confusion": original["confusion"], "n_test": original["n_test"],
+               "n_train": len(ytr), "epochs": EPOCHS, "widths": list(net.widths), "tests": results}
+    (MODEL_DIR / "metrics.json").write_text(json.dumps(metrics, indent=2))
     try:
         import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
-        fig, ax = plt.subplots(figsize=(4.2, 3.8)); ax.imshow(cm, cmap="Blues")
-        ax.set_xticks(range(4), CLASSES, rotation=30); ax.set_yticks(range(4), CLASSES)
-        for i in range(4):
-            for j in range(4):
-                ax.text(j, i, cm[i, j], ha="center", va="center", color="w" if cm[i, j] > cm.max() / 2 else "k")
-        ax.set_xlabel("predicted"); ax.set_ylabel("true"); ax.set_title(f"Test accuracy {acc*100:.1f}%")
-        fig.tight_layout(); fig.savefig("model/confusion.png", dpi=150)
+        fig, axes = plt.subplots(1, len(results), figsize=(4.2 * len(results), 3.8), squeeze=False)
+        for ax, (name, r) in zip(axes[0], results.items()):
+            cm = np.array(r["confusion"]); ax.imshow(cm, cmap="Blues")
+            ax.set_xticks(range(4), CLASSES, rotation=30); ax.set_yticks(range(4), CLASSES)
+            for i in range(4):
+                for j in range(4):
+                    ax.text(j, i, cm[i, j], ha="center", va="center", color="w" if cm[i, j] > cm.max() / 2 else "k")
+            ax.set_xlabel("predicted"); ax.set_ylabel("true"); ax.set_title(f"{name} test {r['test_acc']*100:.1f}%")
+        fig.tight_layout(); fig.savefig(MODEL_DIR / "confusion.png", dpi=150)
     except ImportError:
         pass
 

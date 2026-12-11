@@ -1,5 +1,10 @@
 `timescale 1ns/1ps
-module tb_model_memories;
+module tb_model_memories #(parameter int CONV1_CHANNELS = 8, parameter int CONV2_CHANNELS = 16);
+    localparam int W1 = 9 * (CONV1_CHANNELS / 4);                       // packed weight words
+    localparam int W2 = 9 * CONV1_CHANNELS * (CONV2_CHANNELS / 4);
+    localparam int WFC = 36 * CONV2_CHANNELS;
+    localparam int WEIGHT_ADDR_WIDTH = $clog2(WFC > W2 ? WFC : W2);
+    localparam int BIAS_ADDR_WIDTH = $clog2(CONV2_CHANNELS);
     logic clk = 0;
     always #5 clk = ~clk;
     logic int8_en = 0, gray_en = 0, weight_en = 0, bias_en = 0, requant_en = 0;
@@ -8,8 +13,8 @@ module tb_model_memories;
     wire signed [7:0] int8_data;
     wire [7:0] gray_data;
     logic [1:0] weight_layer, bias_layer;
-    logic [8:0] weight_addr;
-    logic [2:0] bias_addr;
+    logic [WEIGHT_ADDR_WIDTH-1:0] weight_addr;
+    logic [BIAS_ADDR_WIDTH-1:0] bias_addr;
     logic requant_layer;
     wire signed [7:0] weight_lane [0:3];
     wire signed [31:0] bias;
@@ -17,20 +22,21 @@ module tb_model_memories;
     wire [5:0] shift;
 
     logic [7:0] ref_int8 [0:8191], ref_gray [0:8191];
-    logic [31:0] ref_w1 [0:8], ref_w2 [0:71], ref_wfc [0:287];
-    logic [31:0] ref_b1 [0:3], ref_b2 [0:7], ref_bfc [0:3];
+    logic [31:0] ref_w1 [0:W1-1], ref_w2 [0:W2-1], ref_wfc [0:WFC-1];
+    logic [31:0] ref_b1 [0:CONV1_CHANNELS-1], ref_b2 [0:CONV2_CHANNELS-1], ref_bfc [0:3];
     logic [31:0] ref_multiplier [0:1];
     logic [7:0] ref_shift [0:1];
     integer weight_count = 0;
 
     image_roms images (.*);
-    cnn_parameters_rom params (.*);
+    cnn_parameters_rom #(.CONV1_CHANNELS(CONV1_CHANNELS), .CONV2_CHANNELS(CONV2_CHANNELS),
+                         .WEIGHT_ADDR_WIDTH(WEIGHT_ADDR_WIDTH), .BIAS_ADDR_WIDTH(BIAS_ADDR_WIDTH)) params (.*);
 
     task automatic check_weight(input int bank, input int address, input logic [31:0] word);
         logic signed [7:0] lane_expected;
         weight_en = 1;
         weight_layer = 2'(bank);
-        weight_addr = 9'(address);
+        weight_addr = WEIGHT_ADDR_WIDTH'(address);
         @(negedge clk);
         for (int lane = 0; lane < 4; lane++) begin
             lane_expected = 8'(word >> (8 * (3 - lane)));
@@ -44,7 +50,7 @@ module tb_model_memories;
     task automatic check_bias(input int bank, input int address, input logic [31:0] word);
         bias_en = 1;
         bias_layer = 2'(bank);
-        bias_addr = 3'(address);
+        bias_addr = BIAS_ADDR_WIDTH'(address);
         @(negedge clk);
         if ($isunknown(word) || bias !== $signed(word))
             $fatal(1, "Bias bank %0d address %0d mismatch", bank, address);
@@ -81,16 +87,16 @@ module tb_model_memories;
         gray_en = 0;
         int8_pixel = 10'd1;
         gray_pixel = 10'd1;
-        for (int i = 0; i < 288; i++) begin
-            if (i < 9) check_weight(0, i, ref_w1[i]);
-            if (i < 72) check_weight(1, i, ref_w2[i]);
-            check_weight(2, i, ref_wfc[i]);
+        for (int i = 0; i < (WFC > W2 ? WFC : W2); i++) begin
+            if (i < W1) check_weight(0, i, ref_w1[i]);
+            if (i < W2) check_weight(1, i, ref_w2[i]);
+            if (i < WFC) check_weight(2, i, ref_wfc[i]);
         end
         weight_en = 0;
         weight_layer = 0;
         weight_addr = 0;
-        for (int i = 0; i < 8; i++) begin
-            if (i < 4) check_bias(0, i, ref_b1[i]);
+        for (int i = 0; i < CONV2_CHANNELS; i++) begin
+            if (i < CONV1_CHANNELS) check_bias(0, i, ref_b1[i]);
             check_bias(1, i, ref_b2[i]);
             if (i < 4) check_bias(2, i, ref_bfc[i]);
         end
@@ -108,11 +114,11 @@ module tb_model_memories;
         requant_layer = 0;
         @(negedge clk);
         if (int8_data !== ref_int8[8191] || gray_data !== ref_gray[0] ||
-            weight_lane[0] !== ref_wfc[287][31:24] || bias !== ref_b2[7] ||
+            weight_lane[0] !== ref_wfc[WFC-1][31:24] || bias !== ref_b2[CONV2_CHANNELS-1] ||
             multiplier !== ref_multiplier[1][16:0] || shift !== ref_shift[1][5:0])
             $fatal(1, "A disabled ROM did not hold its output");
-        $display("PASS: 16384 image bytes, %0d packed weights (all four lanes), 16 biases, 2 requant pairs",
-                 weight_count);
+        $display("PASS: 16384 image bytes, %0d packed weights (all four lanes), %0d biases, 2 requant pairs",
+                 weight_count, CONV1_CHANNELS + CONV2_CHANNELS + 4);
         $finish;
     end
 endmodule
